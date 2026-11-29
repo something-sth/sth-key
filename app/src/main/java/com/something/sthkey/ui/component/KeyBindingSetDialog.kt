@@ -25,17 +25,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.something.sthkey.domain.keys.KeyCodes
 
-private enum class SetStage { LIST, CAPTURE, PICKER }
-
 /**
  * 通用的"绑定一组按键"对话框（单键 + 组合键）。
  *
- * 流程与键位映射完全一致（用户明确要求统一）：
  * ```
- * 列表 --「添加按键」--> 采集
- *                         ├─ 保存     → 加一组，回列表
- *                         └─ 手动选择 → 勾选选择框 → 回列表
+ * 列表 --「添加按键」--> [KeySelectorDialog]
+ *                         ├─ 存为单键   → 逐个加进 singles
+ *                         ├─ 存为组合键 → 整组加进 combos
+ *                         └─ 取消       → 回列表
  * ```
+ *
+ * ⚠️ 手动选择与采集**已经合并进 [KeySelectorDialog]**，这里不再有独立的分支，
+ * 旧的手动选择对话框（大类选择 / 按键列表 / 组合选择）已全部删除。
  *
  * @param initialSingles 旧的单键绑定（`inputKeyCodes`），保持"或"的语义
  * @param initialCombos  组合键（`inputCombos`），内层"同时按下"
@@ -49,32 +50,39 @@ fun KeyBindingSetDialog(
     onDismiss: () -> Unit,
     onConfirm: (List<Int>, List<List<Int>>) -> Unit,
 ) {
-    var stage by remember { mutableStateOf(SetStage.LIST) }
+    var selecting by remember { mutableStateOf(false) }
     var singles by remember { mutableStateOf(initialSingles) }
     var combos by remember { mutableStateOf(initialCombos) }
 
-    if (stage == SetStage.CAPTURE) {
-        KeyCaptureDialog(
+    if (selecting) {
+        KeySelectorDialog(
             title = title,
             initialCodes = emptyList(),
-            onDismiss = { stage = SetStage.LIST },
-            onConfirm = { combo ->
-                if (combo.isNotEmpty()) combos = combos + listOf(combo)
-                stage = SetStage.LIST
-            },
-            onManual = { stage = SetStage.PICKER },
-        )
-        return
-    }
-
-    if (stage == SetStage.PICKER) {
-        KeyComboPickerDialog(
-            title = title,
-            initial = emptyList(),
-            onDismiss = { stage = SetStage.LIST },
-            onConfirm = { combo ->
-                if (combo.isNotEmpty()) combos = combos + listOf(combo)
-                stage = SetStage.LIST
+            hint = "按键、扳机、摇杆方向都可以直接按/推；也可以从下面的列表里勾选。",
+            allowCombos = true,
+            allowStickDirections = true,
+            onDismiss = { selecting = false },
+            onConfirm = { picked, asCombo ->
+                if (picked.isNotEmpty()) {
+                    /*
+                     * ⚠️ 摇杆方向是**单键**语义（一个方向就是一个输入），
+                     * 即使选了"组合键"也不能进 combos —— 否则会被当成
+                     * "多个方向同时按下"，永远触发不了。
+                     */
+                    val directions = picked.filter { KeyCodes.isStickDirection(it) }
+                    val rest = picked.filterNot { KeyCodes.isStickDirection(it) }
+                    if (directions.isNotEmpty()) {
+                        singles = (singles + directions).distinct()
+                    }
+                    if (rest.isNotEmpty()) {
+                        if (asCombo) {
+                            combos = combos + listOf(rest)
+                        } else {
+                            singles = (singles + rest).distinct()
+                        }
+                    }
+                }
+                selecting = false
             },
         )
         return
@@ -122,7 +130,7 @@ fun KeyBindingSetDialog(
                 }
 
                 TextButton(
-                    onClick = { stage = SetStage.CAPTURE },
+                    onClick = { selecting = true },
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null)

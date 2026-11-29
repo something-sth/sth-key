@@ -7,10 +7,13 @@ import com.something.sthkey.capture.gamepad.AdbGamepadLauncher
 import com.something.sthkey.capture.accessibility.AccessibilityGrant
 import com.something.sthkey.capture.accessibility.AccessibilityInputSource
 import com.something.sthkey.capture.accessibility.SthKeyAccessibilityService
+import com.something.sthkey.capture.accessibility.GamepadKeyListener
 import com.something.sthkey.capture.gamepad.GamepadProcessLauncher
 import com.something.sthkey.capture.touch.TouchCapture
 import com.something.sthkey.capture.gamepad.RootGamepadLauncher
 import com.something.sthkey.capture.gamepad.ShizukuGamepadLauncher
+import com.something.sthkey.capture.gamepad.GamepadBit
+import com.something.sthkey.capture.gamepad.GamepadButtonResolver
 import com.something.sthkey.capture.gamepad.GamepadNativeMonitor
 import com.something.sthkey.capture.shizuku.ABS_HAT0X
 import com.something.sthkey.capture.shizuku.ABS_HAT0Y
@@ -21,6 +24,8 @@ import com.something.sthkey.capture.shizuku.ABS_Y
 import com.something.sthkey.capture.shizuku.AxisNormalizer
 import com.something.sthkey.capture.shizuku.AxisNames
 import com.something.sthkey.capture.shizuku.AxisRange
+import com.something.sthkey.capture.shizuku.ButtonNames
+import com.something.sthkey.capture.shizuku.LegacyHidGamepad
 import com.something.sthkey.core.log.AppLog
 import com.something.sthkey.core.prefs.AppPrefs
 import com.something.sthkey.data.config.ConfigStore
@@ -194,6 +199,15 @@ object CaptureController {
         }
 
         _enabled.value = true
+
+        /*
+         * 手柄语义通道**常开**（不依赖当前采集通道）：
+         * root/Shizuku/ADB 下我们不读 Android 输入分发，但无障碍服务本来就为
+         * 悬浮窗常驻，可以顺带拿到手柄 KeyEvent 的语义，用来和原生 evdev 合并。
+         */
+        registerGamepadSemanticChannel()
+        gamepadCompatMode = prefs?.gamepadCompatibilityMode
+            ?: GamepadButtonResolver.CompatibilityMode.AUTO
 
         startJob?.cancel()
         startJob = scope.launch {
@@ -397,6 +411,8 @@ object CaptureController {
 
     private fun stopInternal() {
         AppLog.i(TAG, "停止采集")
+        unregisterGamepadSemanticChannel()
+        resetGamepadSemanticState("停止采集")
         stopGamepadMonitor()
         /*
          * ⚠️ 触摸采集也要停 —— 它读的是同一类权限（`/dev/input`），
@@ -743,6 +759,15 @@ object CaptureController {
                 }
             }
 
+            /*
+             * 手柄设备的原始 EV_KEY **一律丢掉**：按键统一由"语义合并通道"
+             * （Android KeyEvent + 原生掩码）负责。
+             *
+             * ⚠️ 不丢的话，顺序键位设备的原始码会再触发一次错误按键
+             * （LB 原始码 0x134 会被当成 X），跟合并通道打架。
+             */
+            event.isKey && isGamepadDeviceEvent(event) -> Unit
+
             event.isKey -> handleKeyEvent(event)
 
             event.isRelative -> {
@@ -1088,6 +1113,73 @@ object CaptureController {
     @Volatile
     private var gamepadMonitor: GamepadNativeMonitor? = null
 
+    /* ============================================================
+     * 手柄按键"语义合并"（与 Axon 对齐）
+     *
+     * ============================================================
+     * 为什么要合并两路
+     * ============================================================
+     * - 原生 helper（evdev）能给出**物理**按键位，但它的映射表是按标准
+     *   Xbox 布局写死的，遇到厂商变体就会错位/丢键；
+     * - Android `KeyEvent` 有**语义**（LB 就是 BUTTON_L1），但拿不到纯轴。
+     *
+     * Axon 的做法是把两路都归一成 `GamepadBit` 掩码再合并：
+     * Android 已识别过的位覆盖原生位，另外用原生"最近变化快照"校正
+     * "LB 被 Android 报成 BUTTON_X"这类别名。这里照抄同一套。
+     * ============================================================ */
+
+    /** 合并状态的锁（原生读到按键在 helper 线程，KeyEvent 在系统线程） */
+    private val gamepadSemanticLock = Any()
+
+    /** 原生（evdev）掩码，已是 `GamepadBit` 语义位 */
+    private var rawGamepadButtons = 0
+
+    /** 额外来源（如 Vader USB 背键通道），直接并入原生 */
+    private var extraGamepadButtons = 0
+
+    /** Android `KeyEvent` 累计的按下位 */
+    private var androidGamepadButtons = 0
+
+    /** Android 已经"认识"过的位（决定合并时覆盖谁） */
+    private var androidGamepadKnownMask = 0
+
+    /** 上一次合并结果（只在变化时发按键事件） */
+    private var mergedGamepadButtons = 0
+
+    /** 上一次已经发给采集层的按键码集合（用来算边沿） */
+    private val pressedGamepadCodes = mutableSetOf<Int>()
+
+    /** 原生掩码最近一次变化（校正 Android 别名用，语义同 Axon） */
+    private var recentRawChangedMask = 0
+    private var recentRawSnapshot = 0
+    private var recentRawChangedAt = 0L
+
+    /** 这台手柄是不是"通用 HID 顺序键位"（原生掩码要先换回标准位） */
+    @Volatile
+    private var legacyRawMaskLayout: Boolean = false
+
+    /** 原生 profile 里是否带 `dunefox-l1-fix`（BTN_THUMB2 实际是 L1） */
+    @Volatile
+    private var legacyThumb2AsL1: Boolean = false
+
+    /** 手柄语义通道是否已注册到无障碍服务 */
+    @Volatile
+    private var gamepadSemanticRegistered: Boolean = false
+
+    /**
+     * 当前兼容模式（用户可在「采集通道」页切换，默认 AUTO）。
+     *
+     * 合并策略见 [GamepadButtonResolver.merge]；切换后**立即生效**并重算一次，
+     * 出现"某键串位/没反应"时用户可以自己试试别的模式。
+     */
+    @Volatile
+    private var gamepadCompatMode = GamepadButtonResolver.CompatibilityMode.AUTO
+
+    /** 无障碍服务的回调（只在服务连着时才会被调用） */
+    private val gamepadKeyListener = GamepadKeyListener { event ->
+        onGamepadKeyEvent(event)
+    }
+
     /**
      * 现在有没有**触屏样式**的窗口开着（由 `OverlayService` 告知）。
      *
@@ -1173,12 +1265,17 @@ object CaptureController {
                  * 完整成因见 [resetTriggerState] 的注释。
                  */
                 resetTriggerState("手柄就绪")
+                /* 原生 profile 告诉我们的两个厂商特征 */
+                legacyThumb2AsL1 = detail.contains("dunefox-l1-fix")
+                legacyRawMaskLayout = detectLegacyRawMaskLayout()
             },
             onDisconnected = {
                 /* 断开时把轴归零，避免摇杆停在最后的位置 */
                 clearGamepadAxes()
+                /* 原生按键位也要归零，否则合并层会以为还按着 */
+                onGamepadRawMask(0)
             },
-            onButton = ::setGamepadButton,
+            onButtonsMask = ::onGamepadRawMask,
             onAxis = ::setGamepadStick,
             /* ⚠️ 一帧的轴都到齐后再算八段式方向（见 refreshStickDirections） */
             onStickFrame = ::refreshStickDirections,
@@ -1203,7 +1300,36 @@ object CaptureController {
 
     /** 按键分支（原来在 `handleEvent` 里，被抽出来是因为那段已经太长） */
     private fun handleKeyEvent(event: InputEvent) {
-        keyState.update(event.code, event.value)
+        /*
+         * 手柄按键已经由"语义合并通道"归一成标准 evdev 码（见
+         * [onGamepadKeyEvent] / [publishMergedGamepadButtons]），所以这里
+         * 不再做任何厂商重映射 —— 重映射只应发生在**源头**那一层。
+         */
+        val code = event.code
+
+        /*
+         * ============================================================
+         * 诊断日志：每一个按键事件**原样**记下来（DEBUG 级，导出日志里能看到）
+         * ============================================================
+         * 排查"某个键从来没反应"时必须能区分两种完全不同的情况：
+         *
+         * - 这里**根本没有**这条事件 → 键没进 evdev / 被源头过滤 /
+         *   厂商把它映射成了别的设备；
+         * - 这里有，但码不是预期的 → 映射问题（例如 LB 实际报成了
+         *   `BTN_THUMB2` 或 `BTN_TRIGGER_HAPPY*`）。
+         *
+         * ⚠️ 用 DEBUG 级：正常用户不会注意，但导出日志会包含它
+         * （`AppLog.dump()` 不过滤级别）。
+         */
+        AppLog.d(
+            TAG,
+            "按键 value=${event.value} code=${event.code}(0x${event.code.toString(16).padStart(4, '0')})" +
+                " ${ButtonNames.of(event.code)}" +
+                (if (code != event.code) " → 兼容映射 0x${code.toString(16).padStart(4, '0')}" else "") +
+                " device=${event.device ?: "(手柄 native)"}",
+        )
+
+        keyState.update(code, event.value)
 
         /*
          * 记账：这个键由哪个设备按着。
@@ -1213,7 +1339,7 @@ object CaptureController {
          * 那种情况下拔任何设备都会释放全部键（保守但安全）。
          */
         heldKeys.onKey(
-            code = event.code,
+            code = code,
             pressed = event.value != InputEvent.VALUE_UP,
             device = event.device,
         )
@@ -1232,12 +1358,244 @@ object CaptureController {
          */
         if (event.value == InputEvent.VALUE_DOWN) {
             appContext?.let { context ->
-                recordCpsClick(context, event.code).forEach { slotId ->
+                recordCpsClick(context, code).forEach { slotId ->
                     CaptureSession.cps.recordClick(slotId)
                 }
             }
         }
 
         CaptureSession.setPressedKeys(keyState.snapshot())
+    }
+
+    /**
+     * 切换手柄**兼容模式**（设置页调用）。
+     *
+     * ⚠️ 立即重算一次：用户切完模式时手柄可能正按着键，不重算就要等下一次
+     * 变化才生效，看起来像"切了没用"。
+     */
+    fun setGamepadCompatibilityMode(mode: GamepadButtonResolver.CompatibilityMode) {
+        gamepadCompatMode = mode
+        prefs?.gamepadCompatibilityMode = mode
+        AppLog.i(TAG, "手柄兼容模式 → ${mode.label}（${mode.id}）")
+        publishMergedGamepadButtons()
+    }
+
+    /** 当前手柄兼容模式（设置页展示用） */
+    fun currentGamepadCompatibilityMode(): GamepadButtonResolver.CompatibilityMode = gamepadCompatMode
+
+    /** 这条事件是不是来自"手柄类"设备（按键交给语义通道处理） */
+    private fun isGamepadDeviceEvent(event: InputEvent): Boolean {
+        /*
+         * ⚠️ 不能只靠能力表：能力探测是**异步**的（尤其 Shizuku 通道），
+         * 启动后头一秒能力表还是空的，原始手柄键会漏进来。
+         *
+         * 手柄键码段是固定的（BTN_SOUTH..THUMBR / DPAD / TRIGGER_HAPPY），
+         * 键盘与鼠标都不会用这些段 —— 所以按码段直接判定是安全的。
+         */
+        if (isGamepadEvdevCode(event.code)) return true
+        val device = event.device ?: return false
+        return source?.capabilities?.get(device)?.looksLikeGamepad == true
+    }
+
+    /** 手柄专属的 evdev 键码段（键盘/鼠标不会用这些码） */
+    private fun isGamepadEvdevCode(code: Int): Boolean =
+        code in 0x130..0x13e || code in 0x220..0x223 || code in 0x2c0..0x2e7
+
+    /**
+     * 当前手柄是不是"通用 HID 顺序键位"设备（能力表指纹，见 [LegacyHidGamepad]）。
+     *
+     * ⚠️ 只用来决定"原生掩码要不要先换位"；Android 语义那一路不需要这个判断。
+     */
+    private fun detectLegacyRawMaskLayout(): Boolean {
+        val caps = source?.capabilities ?: return false
+        val hit = caps.values.firstOrNull { LegacyHidGamepad.remapFor(it).isNotEmpty() }
+        if (hit != null) {
+            AppLog.i(
+                TAG,
+                "手柄键位兼容：${hit.name}（${hit.path}）是通用 HID 顺序键位，" +
+                    "原生掩码将先换回标准位再与 Android 语义合并",
+            )
+        }
+        return hit != null
+    }
+
+    private fun registerGamepadSemanticChannel() {
+        if (gamepadSemanticRegistered) return
+        gamepadSemanticRegistered = true
+        SthKeyAccessibilityService.addGamepadKeyListener(gamepadKeyListener)
+        AppLog.i(TAG, "手柄语义通道已注册（Android KeyEvent + 原生掩码合并）")
+    }
+
+    private fun unregisterGamepadSemanticChannel() {
+        if (!gamepadSemanticRegistered) return
+        gamepadSemanticRegistered = false
+        SthKeyAccessibilityService.removeGamepadKeyListener(gamepadKeyListener)
+    }
+
+    /** 采集（重新）启动/停止时把合并状态清干净，避免上一场的按下位残留 */
+    private fun resetGamepadSemanticState(reason: String) {
+        val released = synchronized(gamepadSemanticLock) {
+            val stale = pressedGamepadCodes.toList()
+            pressedGamepadCodes.clear()
+            rawGamepadButtons = 0
+            extraGamepadButtons = 0
+            androidGamepadButtons = 0
+            androidGamepadKnownMask = 0
+            mergedGamepadButtons = 0
+            recentRawChangedMask = 0
+            recentRawSnapshot = 0
+            recentRawChangedAt = 0L
+            legacyThumb2AsL1 = false
+            legacyRawMaskLayout = false
+            stale
+        }
+        /* 先释放再清空：否则这些键会"卡在按下"（与 keyState 的唯一真源保持一致） */
+        released.forEach { setGamepadButton(it, false) }
+        if (released.isNotEmpty()) AppLog.i(TAG, "手柄语义通道复位（$reason），释放 ${released.size} 个按键")
+    }
+
+    /**
+     * 原生 helper 上报的按键掩码（`GamepadBit` 语义位）。
+     *
+     * ⚠️ 顺序键位设备要先把位换回标准位（[LegacyHidGamepad.remapRawMask]），
+     * 否则原生会说"LB 是 X、RB 丢了"，而 Android 语义又说"LB 是 L1"，
+     * 合并后就会同时亮 X 和 LB。
+     */
+    private fun onGamepadRawMask(rawMask: Int) {
+        var handled = false
+        synchronized(gamepadSemanticLock) {
+            /*
+             * 能力探测是异步的：monitor 有时比 `getevent -i` 先就绪，
+             * 那时 [legacyRawMaskLayout] 还是 false。这里在第一次收到掩码时补判一次。
+             */
+            if (!legacyRawMaskLayout && source?.capabilities?.isNotEmpty() == true) {
+                legacyRawMaskLayout = detectLegacyRawMaskLayout()
+            }
+            val converted = if (legacyRawMaskLayout) {
+                LegacyHidGamepad.remapRawMask(rawMask)
+            } else {
+                rawMask
+            }
+            val changed = rawGamepadButtons xor converted
+            if (changed != 0) {
+                recentRawChangedMask = changed
+                recentRawSnapshot = converted
+                recentRawChangedAt = android.os.SystemClock.uptimeMillis()
+            }
+            rawGamepadButtons = converted
+            handled = true
+        }
+        if (handled) publishMergedGamepadButtons()
+    }
+
+    /**
+     * 一个 Android 手柄 `KeyEvent`（来自无障碍服务的**常驻语义通道**）。
+     *
+     * 这段是 Axon `resolveGamepadAndroidBit()` 的移植：先用扫描码/keyCode
+     * 解析出语义位，再用原生快照校正厂商别名（Dune Fox 的 LB→BUTTON_X 等）。
+     */
+    private fun onGamepadKeyEvent(event: android.view.KeyEvent) {
+        val action = event.action
+        if (action != android.view.KeyEvent.ACTION_DOWN &&
+            action != android.view.KeyEvent.ACTION_UP
+        ) {
+            return
+        }
+        val pressed = action == android.view.KeyEvent.ACTION_DOWN
+
+        var bit = GamepadButtonResolver.resolveAndroidEvent(
+            event.keyCode,
+            /*
+             * 顺序键位设备：扫描码也要先换回标准位置，否则 Android 会把
+             * 物理 LB(0x134) 解析成 X、把物理 Back(0x136) 解析成 L1，
+             * 与换过位的原生掩码合并后会"一个键亮两个"。
+             */
+            if (legacyRawMaskLayout) {
+                LegacyHidGamepad.remapCode(event.scanCode)
+            } else {
+                event.scanCode
+            },
+        )
+        if (bit == 0) return
+
+        /* Dune Fox：legacy BTN_THUMB2(290) 实际是 L1 */
+        if (legacyThumb2AsL1 && event.scanCode == 290) bit = GamepadBit.L1
+
+        /*
+         * 厂商别名校正：Android 把物理 LB 报成 BUTTON_X 时，用原生快照判掉。
+         * 只有"原生说 L1 按着、且没有物理 X"才改写；真 X 永远有自己的位。
+         */
+        if (bit == GamepadBit.WEST) {
+            synchronized(gamepadSemanticLock) {
+                val rawL1 = rawGamepadButtons and GamepadBit.L1 != 0
+                val rawX = rawGamepadButtons and GamepadBit.X_ALIAS_GROUP != 0
+                if (rawL1 && !rawX) {
+                    bit = GamepadBit.L1
+                } else {
+                    val age = android.os.SystemClock.uptimeMillis() - recentRawChangedAt
+                    if (age in 0L..220L) {
+                        val changed = recentRawChangedMask
+                        val l1Changed = changed and GamepadBit.L1 != 0
+                        val xChanged = changed and GamepadBit.X_ALIAS_GROUP != 0
+                        val rawL1Pressed = recentRawSnapshot and GamepadBit.L1 != 0
+                        if (l1Changed && !xChanged && rawL1Pressed == pressed) {
+                            bit = GamepadBit.L1
+                        }
+                    }
+                }
+            }
+        }
+
+        synchronized(gamepadSemanticLock) {
+            androidGamepadKnownMask = androidGamepadKnownMask or bit
+            androidGamepadButtons = if (pressed) {
+                androidGamepadButtons or bit
+            } else {
+                androidGamepadButtons and bit.inv()
+            }
+        }
+        publishMergedGamepadButtons()
+    }
+
+    /** 合并两路掩码，并把**变化**翻译成我们的 evdev 按键事件 */
+    private fun publishMergedGamepadButtons() {
+        val down = mutableListOf<Int>()
+        val up = mutableListOf<Int>()
+        var mergedForLog = 0
+        synchronized(gamepadSemanticLock) {
+            val merged = GamepadButtonResolver.merge(
+                rawButtons = rawGamepadButtons,
+                androidButtons = androidGamepadButtons,
+                androidKnownMask = androidGamepadKnownMask,
+                mode = gamepadCompatMode,
+                extraButtons = extraGamepadButtons,
+            )
+            if (merged == mergedGamepadButtons) return
+            mergedGamepadButtons = merged
+            mergedForLog = merged
+
+            val codes = mutableSetOf<Int>()
+            GamepadBit.bits(merged).forEach { bit ->
+                GamepadBit.toAppCode(bit)?.let { codes += it }
+            }
+            (codes - pressedGamepadCodes).forEach { down += it }
+            (pressedGamepadCodes - codes).forEach { up += it }
+            pressedGamepadCodes.clear()
+            pressedGamepadCodes.addAll(codes)
+        }
+
+        /* ⚠️ 用 setGamepadButton（幂等），与扳机伪键共用同一个状态机 */
+        up.forEach { setGamepadButton(it, false) }
+        down.forEach { setGamepadButton(it, true) }
+
+        AppLog.d(
+            TAG,
+            "手柄语义合并 mask=0x${mergedForLog.toString(16).padStart(8, '0')} → " +
+                if (mergedForLog == 0) {
+                    "（无）"
+                } else {
+                    GamepadBit.bits(mergedForLog).joinToString(" ") { GamepadBit.nameOf(it) }
+                },
+        )
     }
 }

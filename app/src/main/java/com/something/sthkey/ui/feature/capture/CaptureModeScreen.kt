@@ -36,8 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.something.sthkey.capture.CaptureController
 import com.something.sthkey.capture.CaptureSession
 import com.something.sthkey.capture.CaptureState
+import com.something.sthkey.capture.gamepad.GamepadButtonResolver
 import com.something.sthkey.capture.shizuku.ShizukuShell
 import com.something.sthkey.data.fps.FpsMonitor
 import com.something.sthkey.domain.capture.KeyMode
@@ -97,6 +99,16 @@ fun CaptureModeScreen(
     val prefs = remember { com.something.sthkey.core.prefs.AppPrefs.get(context) }
     var fpsMode by remember { mutableStateOf(com.something.sthkey.data.fps.FpsMonitor.mode) }
     var pendingMode by remember { mutableStateOf(viewModel.requestedMode) }
+
+    /*
+     * 手柄按键的兼容模式（与 Axon 对齐的那套合并策略）。
+     *
+     * 入口放在这一页：主页「监听中」卡片点进来就是这里，出问题时用户
+     * 本来就会来这页（换通道/重启监听），顺手就能试别的兼容模式。
+     */
+    var gamepadCompatMode by remember {
+        mutableStateOf(prefs.gamepadCompatibilityMode)
+    }
 
     val scope = rememberCoroutineScope()
     /* ⚠️ Shizuku 直连自检的输出（只有真跑过才有内容） */
@@ -312,6 +324,40 @@ fun CaptureModeScreen(
          * ⚠️ 摊在主页上会有两个坏处:把好端端的大卡片挤成一整块信息面板；
          * 而且"读不到手柄"这种话，用户想改的时候才需要看，那时他正要点这张卡。
          */
+        /* ---------------- 手柄 ---------------- */
+        item { SectionHeader("手柄") }
+
+        item {
+            SettingsCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "手柄按键的兼容模式",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    SegmentedChoice(
+                        options = GamepadButtonResolver.CompatibilityMode.entries,
+                        selected = gamepadCompatMode,
+                        label = { it.label },
+                        onSelect = { mode ->
+                            gamepadCompatMode = mode
+                            CaptureController.setGamepadCompatibilityMode(mode)
+                        },
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    Text(
+                        text = gamepadCompatMode.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
+
         /* ---------------- Live2D 渲染帧率 ---------------- */
         item { SectionHeader("Live2D 渲染帧率") }
 

@@ -65,6 +65,38 @@ class AxisNormalizerTest {
     }
 
     /**
+     * 按键能力（`KEY (0001):`）必须能解析出来 —— 这是排查
+     * "某个键从来没反应"的唯一数据源：设备到底声明没声明这个键。
+     */
+    @Test
+    fun `解析手柄的按键能力（含换行续写）`() {
+        val caps = DeviceCapabilitiesParser.parse(XBOX360_DUMP)
+        val pad = caps.getValue("/dev/input/event7")
+
+        listOf(0x130, 0x131, 0x133, 0x134, 0x136, 0x137, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e)
+            .forEach { code ->
+                assertTrue(
+                    "按键 0x${code.toString(16)} 应当被解析出来（注意续行）",
+                    code in pad.keys,
+                )
+            }
+        assertTrue("LB(0x136) 必须在能力表里", 0x136 in pad.keys)
+        assertTrue("RB(0x137) 必须在能力表里", 0x137 in pad.keys)
+    }
+
+    /** 键盘设备（`KEY (0001): 0067 …`）的按键能力也要解析出来 */
+    @Test
+    fun `键盘类设备的按键能力也能解析`() {
+        val caps = DeviceCapabilitiesParser.parse(XBOX360_DUMP)
+
+        val keyboard = caps.values.firstOrNull {
+            !it.looksLikeGamepad && it.keys.contains(0x67)
+        }
+        assertNotNull("应当解析出一台带 0x67 按键的设备", keyboard)
+        assertTrue("那台设备的按键能力不该为空", keyboard!!.keys.isNotEmpty())
+    }
+
+    /**
      * ⚠️ 轴信息行**第二行起没有 `ABS (0003):` 前缀**,只有缩进。
      *
      * 实测输出里 `0001`、`0002` … 都是这种"裸缩进"行。

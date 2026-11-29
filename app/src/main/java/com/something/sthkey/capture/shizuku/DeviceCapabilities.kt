@@ -109,6 +109,14 @@ data class DeviceCapabilities(
     val name: String,
     val axes: Map<Int, AxisRange>,
     val direct: Boolean,
+    /**
+     * 设备声明支持的 **`EV_KEY` 键码**（来自 `getevent -i` 的 `KEY (0001):` 行）。
+     *
+     * 用途是**排查"某个键从来没反应"**：能区分
+     * - 设备确实上报了这个键 → 问题在我们这一侧的过滤/映射；
+     * - 设备根本没声明这个键 → 键被厂商映射到了别的码，或压根不在 evdev 里。
+     */
+    val keys: Set<Int> = emptySet(),
 ) {
     /** 它像不像一台手柄:至少有一个**摇杆轴**(不含方向键 HAT) */
     val looksLikeGamepad: Boolean
@@ -195,6 +203,27 @@ internal object DeviceCapabilitiesParser {
     private val NAME_LINE = Regex("""^\s*name:\s*"(.*)""" + '"')
 
     /**
+     * 按键能力行：`KEY (0001): 0130  0131  0136 …`
+     *
+     * ⚠️ `getevent -i` 的按键能力行**可能换行续写**（实测 Xbox360 就是两行）：
+     *
+     * ```
+     *   KEY (0001): 0130  0131  0133  0134  0136  0137  013a  013b
+     *               013c  013d  013e
+     * ```
+     *
+     * 只吃第一行的话，**第二行里的键会全部"不存在"** —— 而这次排查的
+     * LB/RB 恰好就可能落在续行上，那会把"设备支持"误判成"设备不支持"。
+     */
+    private val KEY_LINE = Regex("""^\s*KEY\s*\(0001\)\s*:\s*(.*)$""")
+
+    /** 续行：只有缩进 + 若干四位十六进制 */
+    private val HEX_ONLY_LINE = Regex("""^\s*(?:[0-9a-fA-F]{4}\s*)+$""")
+
+    /** 切到别的能力段（REL / ABS / SW / MSC …）时结束按键段 */
+    private val OTHER_CAP_LINE = Regex("""^\s*(?:REL|ABS|SW|MSC|LED|SND|REP|FF)\s*\(\d{4}\)\s*:""")
+
+    /**
      * 解析一整个 `getevent -i` 输出。
      *
      * @return 设备路径 → 能力。解析不出的行一律忽略(格式随 ROM 变,不能崩)
@@ -205,7 +234,10 @@ internal object DeviceCapabilitiesParser {
         var currentPath: String? = null
         var currentName = ""
         val currentAxes = linkedMapOf<Int, AxisRange>()
+        val currentKeys = linkedSetOf<Int>()
         var currentDirect = false
+        /* 当前是不是在 `KEY (0001):` 能力段里（续行要靠它认） */
+        var inKeySection = false
 
         fun flush() {
             val path = currentPath ?: return
@@ -214,6 +246,7 @@ internal object DeviceCapabilitiesParser {
                 name = currentName,
                 axes = currentAxes.toMap(),
                 direct = currentDirect,
+                keys = currentKeys.toSet(),
             )
         }
 
@@ -224,7 +257,9 @@ internal object DeviceCapabilitiesParser {
                 currentPath = match.groupValues[1]
                 currentName = ""
                 currentAxes.clear()
+                currentKeys.clear()
                 currentDirect = false
+                inKeySection = false
                 return@forEach
             }
 
@@ -238,6 +273,27 @@ internal object DeviceCapabilitiesParser {
             if (line.contains(INPUT_PROP_DIRECT)) {
                 currentDirect = true
                 return@forEach
+            }
+
+            /*
+             * 按键能力（含换行续写）。
+             *
+             * ⚠️ 必须在轴解析**之前**处理：`KEY (0001): …` 行里没有
+             * `value / min / max`，不会被 [AXIS_LINE] 误吃；
+             * 而续行（纯十六进制）更不会被吃 —— 但顺序上明确一点好读。
+             */
+            KEY_LINE.find(line)?.let { match ->
+                inKeySection = true
+                currentKeys += parseHexCodes(match.groupValues[1])
+                return@forEach
+            }
+            if (inKeySection && HEX_ONLY_LINE.matches(line)) {
+                currentKeys += parseHexCodes(line)
+                return@forEach
+            }
+            /* 进入别的能力段（REL/ABS/SW…）或任何带冒号的行 → 按键段结束 */
+            if (OTHER_CAP_LINE.containsMatchIn(line) || line.contains(':')) {
+                inKeySection = false
             }
 
             AXIS_LINE.find(line)?.let { match ->
@@ -274,6 +330,12 @@ internal object DeviceCapabilitiesParser {
 
         return result
     }
+
+    /** 一行里的按键码（四位十六进制，空格分隔）；非法/超范围的忽略 */
+    private fun parseHexCodes(text: String): List<Int> =
+        text.split(Regex("""\s+"""))
+            .mapNotNull { it.toIntOrNull(16) }
+            .filter { it in 0..0x2ff }
 
     /**
      * 把解析结果写成一行日志。

@@ -10,6 +10,12 @@ name: Update update/version.json
 # tag push 是更可靠的锚点：网页上「Publish release」一定会创建 tag，
 # 只要 tag 推上来时工作流文件已在 master 上，就必然触发。
 #
+# ⚠️ 但 tag 比 Release 早：tag push 先跑时 Release 可能还没创建（downloadUrl 为空）。
+# 所以**再加一条 `release: published`** —— 发布 Release 后再跑一次，
+# 把 downloadUrl / notes 补全。两条触发源各管一半：
+#   tag push       → 立刻写入版本号（保证"有新版本"能提示）
+#   release 发布   → 补全下载直链（保证"前往下载"能直接下 APK）
+#
 # 另外保留 `workflow_dispatch`：用来手动补跑（比如上次没触发，想回填 downloadUrl / release 正文）。
 #
 # ⚠️ versionCode 规则与 app/build.gradle.kts 一致：major*100 + minor*10 + patch
@@ -19,6 +25,9 @@ on:
   push:
     tags:
       - "v*"
+  # 发布 Release 后再同步一次（补全 downloadUrl；见上面的说明）
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       tag:
@@ -43,9 +52,13 @@ jobs:
         id: tag
         env:
           INPUT_TAG: ${{ inputs.tag }}
+          # release 事件优先用自己的 tag_name（比 GITHUB_REF 更直白，避免事件 payload 差异）
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           if [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
+          elif [ -n "$RELEASE_TAG" ]; then
+            TAG="$RELEASE_TAG"
           elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME}"
           else

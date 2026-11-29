@@ -12,11 +12,23 @@
 
 ## 发版时必须做的事（任选其一，第一种是自动的）
 
-### 自动（推荐）：GitHub Actions 在发布 Release 时更新本文件
+### 自动（推荐）：GitHub Actions 自动更新本文件
 
-`.github/workflows/update-version-json.yml` 在 **Release published** 时自动：
+`.github/workflows/update-version-json.yml` 有**两条**触发源（2026-11-29 起）：
 
-- 从 tag 解析 `versionCode`（`v2.8.8` → `288`，规则是 `major*100 + minor*10 + patch`）；
+| 触发 | 时机 | 作用 |
+|---|---|---|
+| `push: tags: v*` | 推 tag 时 | 立即写入版本号（保证老版本能收到"有新版本"提示） |
+| `release: published` | 发布 Release 时 | 再跑一次，补全 `downloadUrl` / `notes` |
+
+> 为什么两条都要：tag 一定比 Release 早。只靠 tag push 的话，跑的时候 Release
+> 可能还没创建，`downloadUrl` 会是空的（用户点"前往下载"只能落到 Release 页）；
+> 只靠 release 事件的话，v2.8.8 实测曾因"发布瞬间工作流文件还没进默认分支快照"
+> 而一次都没触发。两条互为保险。
+
+工作流会：
+
+- 从 tag 解析 `versionCode`（`v2.8.9` → `289`，规则是 `major*100 + minor*10 + patch`）；
 - 找到 Release 里第一个 `.apk` 附件，写进 `downloadUrl`；
 - 把 Release 正文写进 `notes`；
 - 生成 `update/version.json` 并提交回默认分支（`master`）。
@@ -27,13 +39,13 @@
 
 ```json
 {
-  "versionCode": 288,
-  "versionName": "2.8.8",
-  "tag": "v2.8.8",
-  "pageUrl": "https://github.com/something-sth/sth-key/releases/tag/v2.8.8",
-  "downloadUrl": "https://github.com/something-sth/sth-key/releases/download/v2.8.8/sthkey-2.8.8.apk",
+  "versionCode": 289,
+  "versionName": "2.8.9",
+  "tag": "v2.8.9",
+  "pageUrl": "https://github.com/something-sth/sth-key/releases/tag/v2.8.9",
+  "downloadUrl": "https://github.com/something-sth/sth-key/releases/download/v2.8.9/sth-key_v2.8.9_289.apk",
   "notes": "更新说明……",
-  "updatedAt": "2026-11-28T00:00:00Z"
+  "generatedAt": "2026-11-29T00:00:00Z"
 }
 ```
 
@@ -43,7 +55,7 @@
 
 ```
 任意名字_v{版本名}_{versionCode}.apk
-例如：sth-key_v2.8.8_288.apk
+例如：sth-key_v2.8.9_289.apk
 ```
 
 不按这个命名也能用（会从 tag 推 versionCode），只是精度依赖 tag。

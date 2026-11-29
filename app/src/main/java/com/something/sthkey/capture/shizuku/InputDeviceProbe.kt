@@ -203,6 +203,47 @@ class InputDeviceProbe(
                         "死区 ${"%.4f".format(range.deadZone)}",
                 )
             }
+
+            /*
+             * ============================================================
+             * 按键能力（排查"某个键永远没反应"的关键数据）
+             * ============================================================
+             * 只有这里能回答：**这台设备到底声明了没有这个键**。
+             *
+             * - 声明了 → 问题在我们的映射/过滤（要看按键日志里收到的码）；
+             * - 没声明 → 这个键被厂商映射成了别的码，或根本没进 evdev
+             *   （典型：只通过 hidraw 上报的背键）。
+             */
+            if (pad.keys.isNotEmpty()) {
+                AppLog.i(TAG, "  按键能力 ${pad.keys.size} 个：")
+                pad.keys.sorted().chunked(8).forEach { chunk ->
+                    AppLog.i(
+                        TAG,
+                        "    " + chunk.joinToString("  ") {
+                            "0x${it.toString(16).padStart(4, '0')}(${ButtonNames.of(it)})"
+                        },
+                    )
+                }
+                AppLog.i(
+                    TAG,
+                    "  肩键检查：LB(BTN_TL 0x0136)=${if (0x136 in pad.keys) "有" else "无"}，" +
+                        "RB(BTN_TR 0x0137)=${if (0x137 in pad.keys) "有" else "无"}",
+                )
+            } else {
+                AppLog.i(TAG, "  按键能力：没解析到（getevent -i 里没有 KEY 行）")
+            }
+        }
+
+        /* 非手柄设备也记一行摘要：拆分节点（按键在一台、摇杆在另一台）能从这里看出来 */
+        caps.values.filterNot { it.looksLikeGamepad }.forEach { other ->
+            if (other.keys.isNotEmpty()) {
+                AppLog.i(
+                    TAG,
+                    "设备 ${other.name}（${other.path}）：${other.keys.size} 个按键、" +
+                        "${other.axes.size} 个轴" +
+                        if (0x136 in other.keys || 0x137 in other.keys) " ⚠️ 含肩键码" else "",
+                )
+            }
         }
 
         if (caps.none { it.value.looksLikeGamepad }) {
@@ -264,5 +305,43 @@ object AxisNames {
         ABS_HAT0X -> "ABS_HAT0X 方向键X"
         ABS_HAT0Y -> "ABS_HAT0Y 方向键Y"
         else -> "ABS_?"
+    }
+}
+
+/**
+ * 按键码的可读名称（**只用于日志/诊断**）。
+ *
+ * ⚠️ 名称只是给人看的：真值永远以**码**为准 —— 不同厂商对手柄
+ * 的"A/B/X/Y"约定并不一样（见 `GamepadFaceButtons` 的长注释）。
+ */
+object ButtonNames {
+    fun of(code: Int): String = when (code) {
+        0x130 -> "BTN_SOUTH(A)"
+        0x131 -> "BTN_EAST(B)"
+        0x132 -> "BTN_C"
+        0x133 -> "BTN_NORTH(Y)"
+        0x134 -> "BTN_WEST(X)"
+        0x135 -> "BTN_Z"
+        0x136 -> "BTN_TL(LB)"
+        0x137 -> "BTN_TR(RB)"
+        0x138 -> "BTN_TL2(LT)"
+        0x139 -> "BTN_TR2(RT)"
+        0x13a -> "BTN_SELECT"
+        0x13b -> "BTN_START"
+        0x13c -> "BTN_MODE"
+        0x13d -> "BTN_THUMBL"
+        0x13e -> "BTN_THUMBR"
+        0x220 -> "BTN_DPAD_UP"
+        0x221 -> "BTN_DPAD_DOWN"
+        0x222 -> "BTN_DPAD_LEFT"
+        0x223 -> "BTN_DPAD_RIGHT"
+        in 0x2c0..0x2e7 -> "BTN_TRIGGER_HAPPY${code - 0x2bf}"
+        1 -> "KEY_ESC"
+        28 -> "KEY_ENTER"
+        57 -> "KEY_SPACE"
+        272 -> "BTN_LEFT"
+        273 -> "BTN_RIGHT"
+        274 -> "BTN_MIDDLE"
+        else -> "?"
     }
 }

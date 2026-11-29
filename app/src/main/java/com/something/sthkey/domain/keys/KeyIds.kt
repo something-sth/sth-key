@@ -194,6 +194,11 @@ object KeyIds {
         KeyCodes.BTN_DPAD_DOWN to "GAMEPAD_DPAD_DOWN",
         KeyCodes.BTN_DPAD_LEFT to "GAMEPAD_DPAD_LEFT",
         KeyCodes.BTN_DPAD_RIGHT to "GAMEPAD_DPAD_RIGHT",
+        /* 背键 M1-M4（Axon 对齐后进可选表，必须同时有跨平台 ID） */
+        KeyCodes.BTN_TRIGGER_HAPPY1 to "GAMEPAD_M1",
+        KeyCodes.BTN_TRIGGER_HAPPY2 to "GAMEPAD_M2",
+        KeyCodes.BTN_TRIGGER_HAPPY3 to "GAMEPAD_M3",
+        KeyCodes.BTN_TRIGGER_HAPPY4 to "GAMEPAD_M4",
 
         /* ---------------- 手柄摇杆八段式（仅内存码，JSON 永远只写 ID） ---------------- */
         KeyCodes.STICK_LEFT_UP to "JOYSTICK_LEFT_UP",

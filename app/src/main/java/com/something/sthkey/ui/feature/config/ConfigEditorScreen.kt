@@ -95,8 +95,7 @@ import com.something.sthkey.ui.component.collapsibleSection
 import com.something.sthkey.ui.component.EditableSliderRow
 import com.something.sthkey.ui.component.FontPickerDialog
 import com.something.sthkey.ui.component.HexColorRow
-import com.something.sthkey.ui.component.KeyCaptureDialog
-import com.something.sthkey.ui.component.KeyComboPickerDialog
+import com.something.sthkey.ui.component.KeySelectorDialog
 import com.something.sthkey.ui.component.KeyMappingEditor
 import com.something.sthkey.ui.component.Live2DModelPickerDialog
 import com.something.sthkey.ui.component.PendingBitmapImportDialog
@@ -2396,7 +2395,6 @@ private fun Live2DExpressionCard(
 ) {
     var pickingExpression by remember { mutableStateOf(false) }
     var editingIndex by remember { mutableStateOf<Int?>(null) }
-    var manualForIndex by remember { mutableStateOf<Int?>(null) }
 
     val settings = editable.live2d
     SettingsCard {
@@ -2485,29 +2483,18 @@ private fun Live2DExpressionCard(
     }
 
     editingIndex?.let { index ->
-        if (manualForIndex == index) {
-            KeyComboPickerDialog(
-                title = "表情快捷键 · ${expressions.getOrNull(index) ?: ""}",
-                initial = settings.expressionBindings.firstOrNull { it.index == index }?.keys.orEmpty(),
-                onDismiss = { manualForIndex = null },
-                onConfirm = { keys ->
-                    setExpressionBinding(editable, expressions.size, index, keys, applyChange)
-                    manualForIndex = null
-                    editingIndex = null
-                },
-            )
-        } else {
-            KeyCaptureDialog(
-                title = "表情快捷键 · ${expressions.getOrNull(index) ?: ""}",
-                initialCodes = settings.expressionBindings.firstOrNull { it.index == index }?.keys.orEmpty(),
-                onDismiss = { editingIndex = null },
-                onConfirm = { keys ->
-                    setExpressionBinding(editable, expressions.size, index, keys, applyChange)
-                    editingIndex = null
-                },
-                onManual = { manualForIndex = index },
-            )
-        }
+        KeySelectorDialog(
+            title = "表情快捷键 · ${expressions.getOrNull(index) ?: ""}",
+            initialCodes = settings.expressionBindings.firstOrNull { it.index == index }?.keys.orEmpty(),
+            hint = "按一下要绑定的键，或在下面的列表里勾选。",
+            allowCombos = false,
+            allowStickDirections = false,
+            onDismiss = { editingIndex = null },
+            onConfirm = { keys, _ ->
+                setExpressionBinding(editable, expressions.size, index, keys, applyChange)
+                editingIndex = null
+            },
+        )
     }
 }
 

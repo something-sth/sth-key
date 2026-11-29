@@ -72,7 +72,14 @@ internal class GamepadNativeMonitor(
     private val fallbackLaunchers: List<GamepadProcessLauncher> = emptyList(),
     private val onReady: (String) -> Unit,
     private val onDisconnected: () -> Unit,
-    private val onButton: (code: Int, down: Boolean) -> Unit,
+    /**
+     * 原生 helper 上报的**按键掩码**（语义位，见 [GamepadBit]）。
+     *
+     * ⚠️ 与 Axon 对齐后不再逐键回调：掩码交给采集层的
+     * `GamepadButtonResolver.merge()` 与 Android `KeyEvent` 语义**合并**，
+     * 由那边决定最终按下哪些键（厂商别名要在这个层面才能校正）。
+     */
+    private val onButtonsMask: (mask: Int) -> Unit,
     private val onAxis: (code: Int, value: Float) -> Unit,
     /**
      * **一帧的所有轴都处理完之后**回调一次（2026-11-15）。
@@ -470,11 +477,15 @@ internal class GamepadNativeMonitor(
     private var loggedRx = Int.MIN_VALUE
     private var loggedRy = Int.MIN_VALUE
     private var loggedButtons = Long.MIN_VALUE
+
+    /** 上次记录到手柄按键掩码变化时的值（只用于诊断日志） */
+    private var lastLoggedButtons = Long.MIN_VALUE
     private var loggedLines = 0
 
     /** 上一次发出的按键集合与轴值 */
-    private val previousButtons = mutableSetOf<Int>()
-    private val nextButtons = mutableSetOf<Int>()
+    /** 上一次发给采集层的按键掩码（只在变化时回调） */
+    private var lastEmittedButtonsMask = -1
+
     private var lastLx = 0
     private var lastLy = 0
     private var lastRx = 0
@@ -525,17 +536,34 @@ internal class GamepadNativeMonitor(
             }
         }
 
-        /* ---------- 按键边沿 ---------- */
+        /* ---------- 按键掩码 ---------- */
 
-        GamepadNativeProtocol.canonicalButtons(state.buttons, nextButtons)
-        previousButtons.forEach { code ->
-            if (code !in nextButtons) onButton(code, false)
+        /*
+         * 诊断日志：native 发来的按键掩码变化。
+         *
+         * 排查"某个键没反应"时，这里与 `CaptureController` 的按键日志配合看：
+         * - native 掩码里**没有这一位** → 问题在 native 侧（设备选错/映射表没覆盖）；
+         * - 掩码里有、但最终没有按键事件 → 问题在合并/映射（见 GamepadButtonResolver）。
+         */
+        if (state.buttons != lastLoggedButtons) {
+            lastLoggedButtons = state.buttons
+            AppLog.i(
+                TAG,
+                "手柄按键 mask=0x${state.buttons.toString(16).padStart(8, '0')} → " +
+                    if (state.buttons == 0L) {
+                        "（无）"
+                    } else {
+                        GamepadBit.bits(state.buttons.toInt())
+                            .joinToString("  ") { "${GamepadBit.nameOf(it)}(${it.toString(16)})" }
+                    },
+            )
         }
-        nextButtons.forEach { code ->
-            if (code !in previousButtons) onButton(code, true)
+
+        val mask = state.buttons.toInt()
+        if (mask != lastEmittedButtonsMask) {
+            lastEmittedButtonsMask = mask
+            onButtonsMask(mask)
         }
-        previousButtons.clear()
-        previousButtons.addAll(nextButtons)
 
         /* ---------- 轴（只在变化时） ---------- */
 

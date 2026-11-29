@@ -711,6 +711,19 @@ class AppPrefs private constructor(context: Context) {
             prefs.edit().putString(KEY_FPS_MODE, value.id).apply()
         }
 
+    /**
+     * 手柄按键的**兼容模式**（与 Axon 对齐的那套合并策略）。
+     *
+     * 默认 `AUTO`；出现"某个键串位/没反应"时可以切到 evdev 优先 / Android 优先 /
+     * 宽松模式自救（入口：主页「监听中」卡片 → 采集通道页 → 手柄）。
+     */
+    var gamepadCompatibilityMode: com.something.sthkey.capture.gamepad.GamepadButtonResolver.CompatibilityMode
+        get() = com.something.sthkey.capture.gamepad.GamepadButtonResolver.CompatibilityMode
+            .fromId(prefs.getString(KEY_GAMEPAD_COMPAT_MODE, null))
+        set(value) {
+            prefs.edit().putString(KEY_GAMEPAD_COMPAT_MODE, value.id).apply()
+        }
+
     /*
      * ============================================================
      * 外观（Miuix 主题 + 底栏样式）
@@ -917,6 +930,7 @@ class AppPrefs private constructor(context: Context) {
     private const val KEY_CONFIG_GROUPS = "config_groups"
     private const val KEY_SEED_COLOR = "seed_color"
     private const val KEY_LIVE2D_FPS = "live2d_fps"
+    private const val KEY_GAMEPAD_COMPAT_MODE = "gamepad_compat_mode"
     private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
     private const val KEY_APPEARANCE_PALETTE = "appearance_palette"
     private const val KEY_APPEARANCE_COLOR_SPEC = "appearance_color_spec"

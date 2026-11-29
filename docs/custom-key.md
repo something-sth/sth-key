@@ -1209,3 +1209,18 @@ Axon 那条路（`Paint.setShadowLayer` + 手算基线）本身没错，但它�
 2. 只保留一条：外层图层（`realBlur`）**或** `BitmapFontText` 内部副本
 3. 若选 `realBlur`：先解决预乘 alpha 洗白 —— 把阴影剪影画到**不透明背景**的临时层再模糊，或改用 `Paint.setShadowLayer`（Axon 的做法）
 4. 每一步都只改一处、出包验证，再走下一步
+---
+
+## 附录：2026-11-29 统一按键选择器（旧选择器已删除）
+
+本节描述**当前**的按键选择界面；上文提到的 `MultiKeyPickerDialog` / `KeyPickerDialog` /
+`KeyGroupPickerDialog` / `KeyComboPickerDialog` / `KeyCaptureDialog` / 九宫格方向选择
+**都已删除**，不再是现状。
+
+- 全项目只剩一个 `ui/component/KeySelectorDialog.kt`：**采集 + 手动列表二合一**；
+- 分页：全部 / 键盘 / 手柄 / **摇杆**；切分页会清搜索、列表回顶部；
+- 摇杆分区是**列表式、左右各 8 方向（共 16 项）**，不是九宫格；
+- 底部两个按钮：**存为单键**（始终可点）与**存为组合键**（仅选中 ≥2 且调用方支持组合时亮）；
+- 按键组件监听键、键位映射槽、CPS 统计键、摇杆四向键、表情快捷键**全部**接到它。
+
+详见 `docs/key-selector.md`。

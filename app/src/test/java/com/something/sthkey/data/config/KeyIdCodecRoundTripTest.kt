@@ -125,6 +125,51 @@ class KeyIdCodecRoundTripTest {
     }
 
     @Test
+    fun `老配置把摇杆方向存进组合键时读回单键`() {
+        /*
+         * 2.8.6 前后的 bug：按键组件把摇杆方向存进了 `inputCombos`。
+         * 组合的语义是"同时按下"，而方向码一个时刻只会有一个 →
+         * 永远不触发（用户报的"八方向绑了没效果"）。
+         *
+         * 解码时必须把方向码从组合里拆回单键列表，用户不用重新绑；
+         * 只含方向码的组合整组丢弃。
+         */
+        val settings = CustomLayoutSettings(
+            components = listOf(
+                KeyComponent(
+                    id = "k",
+                    x = 0f,
+                    y = 0f,
+                    width = 80f,
+                    height = 80f,
+                    style = ComponentStyle(),
+                    label = "Q",
+                    inputKeyCodes = listOf(30),
+                    inputCombos = listOf(
+                        listOf(KeyCodes.STICK_LEFT_UP, 17),
+                        listOf(KeyCodes.STICK_RIGHT_DOWN),
+                    ),
+                ),
+            ),
+        )
+
+        val json = CustomLayoutCodec.encode(settings)
+        val decoded = CustomLayoutCodec.decode(json)
+            .components.filterIsInstance<KeyComponent>().single()
+
+        assertEquals(
+            "方向码回到单键列表",
+            listOf(30, KeyCodes.STICK_LEFT_UP, KeyCodes.STICK_RIGHT_DOWN),
+            decoded.inputKeyCodes,
+        )
+        assertEquals(
+            "组合里只留真实按键",
+            listOf(listOf(17)),
+            decoded.inputCombos,
+        )
+    }
+
+    @Test
     fun `老配置的数字键码仍然读得出来`() {
         val legacy = JSONObject().apply {
             put("version", 1)

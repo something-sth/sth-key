@@ -79,8 +79,12 @@ object KeyCodes {
      */
     const val BTN_SOUTH = 0x130
     const val BTN_EAST = 0x131
+    /* 老式/备用 X：Axon 对齐后，部分手柄的 X 只报这个码（见 GamepadButtonResolver） */
+    const val BTN_C = 0x132
     const val BTN_NORTH = 0x133
     const val BTN_WEST = 0x134
+    /* 老式/备用 B：部分手柄的 B 只报这个码 */
+    const val BTN_Z = 0x135
     const val BTN_TL = 0x136
     const val BTN_TR = 0x137
     const val BTN_TL2 = 0x138
@@ -90,6 +94,17 @@ object KeyCodes {
     const val BTN_MODE = 0x13c
     const val BTN_THUMBL = 0x13d
     const val BTN_THUMBR = 0x13e
+
+    /*
+     * 背键（M1-M4）。
+     *
+     * 内核里 `BTN_TRIGGER_HAPPY1..4` 是 0x2c0..0x2c3；部分厂商把背键映射到
+     * 更大的 HAPPY 号（见 `GamepadButtonResolver.fromScanCode`），统一归到这里。
+     */
+    const val BTN_TRIGGER_HAPPY1 = 0x2c0
+    const val BTN_TRIGGER_HAPPY2 = 0x2c1
+    const val BTN_TRIGGER_HAPPY3 = 0x2c2
+    const val BTN_TRIGGER_HAPPY4 = 0x2c3
 
     /*
      * 方向键的**按键报法**（0x220 那一族）。
@@ -435,6 +450,16 @@ object KeyCodes {
         AvailableKey(BTN_MODE, "GUIDE", listOf("手柄GUIDE", "西瓜键", "HOME")),
         AvailableKey(BTN_THUMBL, "LS", listOf("左摇杆按下", "L3", "THUMBL")),
         AvailableKey(BTN_THUMBR, "RS", listOf("右摇杆按下", "R3", "THUMBR")),
+        /*
+         * 背键 M1-M4。
+         *
+         * ⚠️ 以前只把 0x2c0..0x2e7 归类成 GAMEPAD 分组，但**没放进可选表**，
+         * 于是用户根本绑不到背键。Axon 对齐时一并补上（它支持 M1-M4）。
+         */
+        AvailableKey(BTN_TRIGGER_HAPPY1, "M1", listOf("背键1", "BACK1", "PADDLE1")),
+        AvailableKey(BTN_TRIGGER_HAPPY2, "M2", listOf("背键2", "BACK2", "PADDLE2")),
+        AvailableKey(BTN_TRIGGER_HAPPY3, "M3", listOf("背键3", "BACK3", "PADDLE3")),
+        AvailableKey(BTN_TRIGGER_HAPPY4, "M4", listOf("背键4", "BACK4", "PADDLE4")),
         /*
          * 方向键的**按键报法**。
          *

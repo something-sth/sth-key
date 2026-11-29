@@ -108,8 +108,7 @@ import com.something.sthkey.ui.component.BitmapFontPickerDialog
 import com.something.sthkey.ui.component.ExpressiveSwitch
 import com.something.sthkey.ui.component.FontPickerDialog
 import com.something.sthkey.ui.component.KeyBindingSetDialog
-import com.something.sthkey.ui.component.KeyPickerDialog
-import com.something.sthkey.ui.component.MultiKeyPickerDialog
+import com.something.sthkey.ui.component.KeySelectorDialog
 import com.something.sthkey.ui.component.PendingBitmapImportDialog
 import com.something.sthkey.ui.EditorPanelSide
 import com.something.sthkey.ui.overlay.CustomKeyCanvas
@@ -620,24 +619,17 @@ fun CustomLayoutEditorScreen(
      * **为了一个不是问题的约束去换 UI，是我把简单事做复杂了。**
      */
     editingJoystickKeyFor?.let { (joystick, index) ->
-        MultiKeyPickerDialog(
+        KeySelectorDialog(
             title = "选择「${
                 JoystickDirection.all.getOrNull(index)?.label ?: "第 ${index + 1} 个"
             }」方向监听的键",
             hint = "这一向可以绑**多个**键，任意一个按下都算这一向。" +
                 "例如左右 Ctrl 是两个不同的键码，两个都选上才会都触发。",
-            /*
-             * ⚠️ 直接就是**这一向的那一组键** —— 数据模型也是"每一向一组键"
-             * （`List<List<Int>>`），所以这里不需要任何转换。
-             *
-             * ⚠️ 我上一版是"内部一个键、外部多选" —— 于是要
-             * `listOf(it)` 包一层、确认时再 `firstOrNull()` 拆回来。
-             * 那种来回转换就是"内外不一致"的味道（用户点出来的）。
-             */
             initialCodes = joystick.inputKeyCodes.getOrNull(index) ?: emptyList(),
-            emptyHint = "当前未绑定任何按键（这一向不会触发）",
+            allowCombos = false,
+            allowStickDirections = false,
             onDismiss = { editingJoystickKeyFor = null },
-            onConfirm = { codes ->
+            onConfirm = { codes, _ ->
                 /*
                  * ⚠️ 按下标**只替换那一项（那一组键）**，其余三向原样保留 ——
                  * 重建整个列表会把用户配好的另外三向冲掉。
@@ -736,7 +728,7 @@ fun CustomLayoutEditorScreen(
          * ⚠️ 手柄摇杆方向**可以选**（`allowStickDirections = true`）:
          * 它由采集层按八段式算出来，推方向时对应槽位的 CPS +1。
          */
-        MultiKeyPickerDialog(
+        KeySelectorDialog(
             title = "第 ${placeholderIndex + 1} 个 CPS 占位符统计的键",
             hint = buildString {
                 append("可以选多个键，它们的点击次数会**相加**。")
@@ -749,10 +741,10 @@ fun CustomLayoutEditorScreen(
                 }
             },
             initialCodes = CustomLayout.cpsKeyCodesAt(text, placeholderIndex),
-            emptyHint = "当前未选择任何按键（这一处 CPS 会一直是 0）",
+            allowCombos = false,
             allowStickDirections = true,
             onDismiss = { editingCpsKeysFor = null },
-            onConfirm = { codes ->
+            onConfirm = { codes, _ ->
                 draft.replace(text.withCpsKeyCodesAt(placeholderIndex, codes))
                 editingCpsKeysFor = null
             },

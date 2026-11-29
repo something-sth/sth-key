@@ -98,7 +98,36 @@ class SthKeyAccessibilityService : AccessibilityService() {
         val pressed = action == KeyEvent.ACTION_DOWN
 
         onKeyEventCallback?.invoke(event.keyCode, pressed)
+
+        /*
+         * ============================================================
+         * 手柄"语义通道"（与 Axon 对齐）
+         * ============================================================
+         * 和上面的 [onKeyEventCallback] **互不冲突**：
+         * - 上面那条是"无障碍采集模式"的整条输入流（键盘/手柄都走它）；
+         * - 这里这条**只在有手柄事件时**通知订阅者，用于在 root/Shizuku/ADB
+         *   通道下补上"Android 对手柄按键的语义"（Axon 就是靠这一路拿到
+         *   `keyCode + scanCode`，从而能校正厂商别名）。
+         *
+         * ⚠️ 手柄事件**必须原样传 event**：订阅方需要 `scanCode`；
+         * 只传 keyCode 就丢掉校正依据了。
+         */
+        if (isGamepadSource(event)) {
+            gamepadKeyListeners.forEach { listener ->
+                runCatching { listener.onGamepadKeyEvent(event) }
+            }
+        }
+
         return false
+    }
+
+    /** 事件是否来自手柄/摇杆（用于决定要不要通知语义订阅者） */
+    private fun isGamepadSource(event: KeyEvent): Boolean {
+        val source = event.source
+        return (source and android.view.InputDevice.SOURCE_GAMEPAD) ==
+            android.view.InputDevice.SOURCE_GAMEPAD ||
+            (source and android.view.InputDevice.SOURCE_JOYSTICK) ==
+            android.view.InputDevice.SOURCE_JOYSTICK
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -158,6 +187,28 @@ class SthKeyAccessibilityService : AccessibilityService() {
         var onKeyEventCallback: ((keyCode: Int, pressed: Boolean) -> Unit)? = null
 
         /**
+         * 手柄**语义事件**订阅者（与 Axon 对齐的那一路）。
+         *
+         * 用途：root/Shizuku/ADB 通道下我们不读 Android 的输入分发，于是拿不到
+         * "LB 被 Android 认成 BUTTON_L1"这类语义；这里把**手柄 KeyEvent 原样**
+         * 转发给采集层，由 `GamepadButtonResolver` 与原生 evdev 掩码合并。
+         *
+         * ⚠️ 与 [onKeyEventCallback] 独立：后者是"整条无障碍采集流"，
+         * 换通道时会被摘掉；这一条**常开**（只要服务连着）。
+         * ⚠️ `CopyOnWriteArrayList`：注册在采集线程、回调在系统输入线程。
+         */
+        private val gamepadKeyListeners =
+            java.util.concurrent.CopyOnWriteArrayList<GamepadKeyListener>()
+
+        fun addGamepadKeyListener(listener: GamepadKeyListener) {
+            if (!gamepadKeyListeners.contains(listener)) gamepadKeyListeners += listener
+        }
+
+        fun removeGamepadKeyListener(listener: GamepadKeyListener) {
+            gamepadKeyListeners -= listener
+        }
+
+        /**
          * 服务现在是否连着（能读按键、也能当窗口宿主）。
          *
          * ⚠️ 判据是 [OverlayWindowHost] 里有没有 context —— 那才是
@@ -166,4 +217,14 @@ class SthKeyAccessibilityService : AccessibilityService() {
          */
         fun isConnected(): Boolean = OverlayWindowHost.isAttached()
     }
+}
+
+/**
+ * 手柄**语义事件**订阅者（与 Axon 对齐的那一路）。
+ *
+ * 放在**顶层**而不是 companion 里：Compose/采集层要用它做类型声明，
+ * 而 companion 里的嵌套类型在 Kotlin 里得写成 `Companion.xxx`，很别扭。
+ */
+fun interface GamepadKeyListener {
+    fun onGamepadKeyEvent(event: KeyEvent)
 }

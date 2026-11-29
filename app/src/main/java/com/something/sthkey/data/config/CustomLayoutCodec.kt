@@ -662,29 +662,50 @@ object CustomLayoutCodec {
                 val style = decodeStyle(item.optJSONObject("style"))
 
                 when (type) {
-                    ComponentType.KEY -> add(
-                        KeyComponent(
-                            id = id,
-                            x = geometry.x,
-                            y = geometry.y,
-                            width = geometry.width,
-                            height = geometry.height,
-                            style = style,
-                            label = item.optString("label", "Q").ifBlank { "Q" },
-                            inputKeyCodes = decodeKeyCodes(item.optJSONArray("inputKeyCodes")),
-                            inputCombos = KeyCodeJson.readCombos(item.optJSONArray("inputCombos")),
-                            textScalePercent = item.optInt("textScalePercent", 100)
-                                .coerceIn(CustomLayout.TEXT_SCALE_MIN, CustomLayout.TEXT_SCALE_MAX),
-                            // CPS 行缩放是本版新增的；老组件没有这个字段 → 默认 100（一样大）
-                            cpsTextScalePercent = item.optInt("cpsTextScalePercent", 100)
-                                .coerceIn(CustomLayout.CPS_LINE_SCALE_MIN, CustomLayout.CPS_LINE_SCALE_MAX),
-                            textOffsetX = number(item, "textOffsetX", 0f),
-                            textOffsetY = number(item, "textOffsetY", 0f),
-                            animationMode = AnimationMode.fromId(item.optString("animationMode")),
-                            animationDurationSec = number(item, "animationDurationSec", 0.1f)
-                                .coerceIn(ANIMATION_DURATION_MIN, ANIMATION_DURATION_MAX),
-                        ),
-                    )
+                    ComponentType.KEY -> {
+                        /*
+                         * ⚠️ 老配置迁移：摇杆方向**不能**放在组合键里。
+                         *
+                         * 2.8.6 前后"组合键绑定"改造时，按键组件可能把用户选的
+                         * 摇杆方向存进了 `inputCombos` —— 组合的语义是"同时按下"，
+                         * 而方向码一个时刻只会有一个，于是永远不触发
+                         * （用户报的"八方向绑了没效果"）。
+                         *
+                         * 读的时候把方向码从组合里拆回单键列表，用户不用重新绑。
+                         */
+                        val rawSingles = decodeKeyCodes(item.optJSONArray("inputKeyCodes"))
+                        val rawCombos = KeyCodeJson.readCombos(item.optJSONArray("inputCombos"))
+                        val directionCodes = rawCombos
+                            .flatten()
+                            .filter { KeyCodes.isStickDirection(it) }
+                        val combos = rawCombos
+                            .map { combo -> combo.filterNot { KeyCodes.isStickDirection(it) } }
+                            .filter { it.isNotEmpty() }
+
+                        add(
+                            KeyComponent(
+                                id = id,
+                                x = geometry.x,
+                                y = geometry.y,
+                                width = geometry.width,
+                                height = geometry.height,
+                                style = style,
+                                label = item.optString("label", "Q").ifBlank { "Q" },
+                                inputKeyCodes = (rawSingles + directionCodes).distinct(),
+                                inputCombos = combos,
+                                textScalePercent = item.optInt("textScalePercent", 100)
+                                    .coerceIn(CustomLayout.TEXT_SCALE_MIN, CustomLayout.TEXT_SCALE_MAX),
+                                // CPS 行缩放是本版新增的；老组件没有这个字段 → 默认 100（一样大）
+                                cpsTextScalePercent = item.optInt("cpsTextScalePercent", 100)
+                                    .coerceIn(CustomLayout.CPS_LINE_SCALE_MIN, CustomLayout.CPS_LINE_SCALE_MAX),
+                                textOffsetX = number(item, "textOffsetX", 0f),
+                                textOffsetY = number(item, "textOffsetY", 0f),
+                                animationMode = AnimationMode.fromId(item.optString("animationMode")),
+                                animationDurationSec = number(item, "animationDurationSec", 0.1f)
+                                    .coerceIn(ANIMATION_DURATION_MIN, ANIMATION_DURATION_MAX),
+                            ),
+                        )
+                    }
 
                     ComponentType.TEXT -> {
                         /*
