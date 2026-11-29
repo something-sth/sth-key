@@ -18,8 +18,16 @@ name: Update update/version.json
 #
 # 另外保留 `workflow_dispatch`：用来手动补跑（比如上次没触发，想回填 downloadUrl / release 正文）。
 #
+# ⚠️ v2.8.9 实测：tag push 与 release published 几乎**同时**触发（同一秒），
+# 两个 run 同时改 `update/version.json` 并各自 push，后 push 的那个会被拒绝 → 工作流失败
+# （用户会收到失败邮件，但文件其实已经被另一个 run 写好了）。
+# 因此这里：
+#   1. 用 concurrency **排队**（不取消），保证不并发写；
+#   2. 提交前先与远端比较**除 generatedAt 外的字段**，内容一致就跳过；
+#   3. push 失败时拉取重试几次。
+#
 # ⚠️ versionCode 规则与 app/build.gradle.kts 一致：major*100 + minor*10 + patch
-#    （2.8.7 → 287，2.8.8 → 288）。改规则时两处要一起改。
+#    （2.8.8 → 288，2.8.9 → 289）。改规则时两处要一起改。
 
 on:
   push:
@@ -37,6 +45,11 @@ on:
 
 permissions:
   contents: write
+
+# 两个触发同时来的时候排队执行，避免互相顶掉 push
+concurrency:
+  group: update-version-json
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -152,10 +165,48 @@ jobs:
           print(json.dumps(data, ensure_ascii=False, indent=2))
           PY
 
+      - name: Compare with remote
+        id: diff
+        run: |
+          # 远端已经写过"同样的内容"（只有 generatedAt 不同）就跳过提交。
+          # 典型场景：tag push 那个 run 已经把 289 写好了，release 事件的 run 再来一次。
+          git fetch --quiet origin master || true
+          if ! git cat-file -e origin/master:update/version.json 2>/dev/null; then
+            echo "远端还没有 version.json"
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git show origin/master:update/version.json > /tmp/remote-version.json
+          python3 <<'PY'
+          import json
+
+          def load(path):
+              try:
+                  with open(path, encoding="utf-8") as f:
+                      return json.load(f)
+              except Exception:
+                  return {}
+
+          local = load("update/version.json")
+          remote = load("/tmp/remote-version.json")
+          keys = ["versionCode", "versionName", "tag", "pageUrl", "downloadUrl", "notes"]
+          same = all(local.get(key) == remote.get(key) for key in keys)
+          with open("/tmp/version-same.txt", "w", encoding="utf-8") as f:
+              f.write("true" if same else "false")
+          print("内容一致（只差 generatedAt）" if same else "内容有变化")
+          PY
+          if [ "$(cat /tmp/version-same.txt)" = "true" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Commit
+        if: steps.diff.outputs.changed == 'true'
         env:
           TAG: ${{ steps.tag.outputs.tag }}
         run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add update/version.json
@@ -164,5 +215,14 @@ jobs:
             exit 0
           fi
           git commit -m "chore(update): 同步 version.json 到 $TAG"
-          git pull --rebase origin master
-          git push origin HEAD:master
+          for attempt in 1 2 3 4 5; do
+            if git pull --rebase --autostash origin master && git push origin HEAD:master; then
+              echo "推送成功（第 ${attempt} 次）"
+              exit 0
+            fi
+            echo "拉取/推送失败，10s 后重试（${attempt}/5）..."
+            git rebase --abort 2>/dev/null || true
+            sleep 10
+          done
+          echo "推送多次失败，放弃" >&2
+          exit 1
