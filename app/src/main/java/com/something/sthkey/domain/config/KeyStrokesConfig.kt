@@ -81,6 +81,19 @@ data class ColorSet(
     val outlineUp: Long = textUp,
     val outlineDown: Long = textDown,
 
+    /**
+     * **文字描边**颜色（未按下 / 按下）。
+     *
+     * ============================================================
+     * ⚠️ 默认取**键帽色**，不是文字色
+     * ============================================================
+     * 与「键帽描边默认跟随文字色」正好互补：描边的目的是**拉开对比**，
+     * 文字描边贴着文字，只有用键帽的底色才看得出来是"一圈轮廓"；
+     * 用文字色的话描边和字同色，等于没有描边。
+     */
+    val textOutlineUp: Long = keyUp,
+    val textOutlineDown: Long = keyDown,
+
     /** 文字阴影颜色（未按下 / 按下）；默认同样跟随文字颜色 */
     val shadowUp: Long = textUp,
     val shadowDown: Long = textDown,
@@ -135,13 +148,11 @@ enum class ShadowMode(val id: String, val label: String) {
  * 键帽描边配置。
  *
  * ============================================================
- * ⚠️ [color] 是**读老配置专用**的墓碑字段，新代码不要用
+ * ⚠️ 界面上叫「**键帽描边**」（2026-12-12 改名）
  * ============================================================
- * 颜色已经搬到 [ColorSet.outlineUp] / [ColorSet.outlineDown]
- * （因为要区分按下与未按下）。这里留着它只为**迁移**：
- * 老配置把颜色存在这个字段里，读取时要搬过去。
- *
- * 迁移规则见 [migratedOutlineColors]。
+ * 这个类一直画的就是**键帽外圈**（`Modifier.border`），但界面文案只写「描边」。
+ * 加了「文字描边」之后两者会混淆，所以**只改 UI 文案**——
+ * 类名、字段名、JSON 键一个字都没动（它们写在用户配置里）。
  */
 data class KeyOutline(
     val enabled: Boolean = false,
@@ -150,6 +161,32 @@ data class KeyOutline(
     /** @deprecated 只用 [ColorSet.outlineUp] / [ColorSet.outlineDown]；此处仅供迁移 */
     val color: Long? = null,
 )
+
+/**
+ * **文字描边**配置（2026-12-12 新增）。
+ *
+ * ============================================================
+ * 与「键帽描边」是**并列**的两个功能
+ * ============================================================
+ * - 键帽描边：沿**键帽外框**画一圈（`Modifier.border` / `drawRoundRect`）；
+ * - 文字描边：沿**字形轮廓**画一圈（贴图 8 方向偏移 / 矢量叠画）。
+ *
+ * 也不等于「文字阴影」：阴影可以模糊、可以偏移；描边贴着字形、不模糊不偏移。
+ *
+ * ⚠️ 默认关闭 → 老配置视觉零变化，不需要任何迁移。
+ * ⚠️ 颜色/不透明度与键帽描边完全对称（`ColorSet.textOutline*` / `Opacity.textOutline*`），
+ * 界面上因此可以并排放同一套控件。
+ */
+data class TextOutline(
+    val enabled: Boolean = false,
+    /** 单位 dp；描边比键帽细才贴字形，所以默认 1f（键帽那边是 2f） */
+    val width: Float = 1f,
+) {
+    companion object {
+        const val WIDTH_MIN = 0.5f
+        const val WIDTH_MAX = 5f
+    }
+}
 
 /**
  * 单项不透明度（百分比 0..100）。
@@ -178,6 +215,9 @@ data class Opacity(
     val textDown: Int = 100,
     val outlineUp: Int = 100,
     val outlineDown: Int = 100,
+    /** 文字描边（未按下 / 按下）—— 与键帽描边那两项完全对称 */
+    val textOutlineUp: Int = 100,
+    val textOutlineDown: Int = 100,
     val shadowUp: Int = 100,
     val shadowDown: Int = 100,
 ) {
@@ -296,7 +336,10 @@ data class KeyStrokesConfig(
     val cornerRadiusEnabled: Boolean = false,
     val cornerRadiusPercent: Float = 0f,
     val colors: ColorSet = ColorSet(),
+    /** **键帽**描边（沿键帽外框），UI 上叫「键帽描边」 */
     val outline: KeyOutline = KeyOutline(),
+    /** **文字**描边（沿字形轮廓）—— 与 [outline] 并列，见 [TextOutline] */
+    val textOutline: TextOutline = TextOutline(),
     /** 文字阴影（柔光 / 硬阴影），见 [TextShadow] */
     val shadow: TextShadow = TextShadow(),
     val opacity: Opacity = Opacity(),
@@ -400,9 +443,23 @@ data class KeyStrokesConfig(
     val showShiftKey: Boolean = false,
     /** 是否显示鼠标左右键 */
     val showMouseButtons: Boolean = true,
-    /** 鼠标 CPS 显示 + 模式 1..3 */
-    val mouseCpsEnabled: Boolean = false,
-    val mouseCpsMode: Int = 1,
+
+    /*
+     * ⚠️ **CPS 相关的三个字段已删除**（2026-12-12）。
+     *
+     * 删掉的是：
+     * | 字段 | 活到现在的作用 |
+     * |---|---|
+     * | `mouseCpsEnabled` | 是否显示 CPS |
+     * | `mouseCpsMode` | 模式 1（接在主文字后）/ 3（键内第二行） |
+     * | `cpsTextTemplate` / `cpsTextTemplateMode1` | CPS 文字模板 |
+     *
+     * 现在 CPS **完全由键位文字里的占位符决定**（与自定义 Key 同一套）：
+     * - `LMB(cps2)` → 模式 1 的效果（接在后面，0 时不显示）
+     * - `LMB\nCPS: (cps)` → 模式 3 的效果（键内第二行）
+     *
+     * 老配置的迁移见 `JsonConfigCodec.migrateLegacyCpsFields()`。
+     */
 
     /* ============================================================
      * 「手柄（标准）」样式专属 —— 只在这些样式下有意义
@@ -440,12 +497,12 @@ data class KeyStrokesConfig(
      * | 样式 | 这个字段的作用 |
      * |---|---|
      * | **键盘样式** | **只管显不显示**（以前空格是恒定显示的，没有开关） |
-     * | gamepad2 | 显示 **SPACE 槽位**（与 [showAButton] 是同一个屏幕位置） |
+     * | 手柄 | 显示 **SPACE 槽位**（与 [showAButton] 是同一个屏幕位置） |
      *
      * ⚠️ **默认 `true`** —— 键盘样式要"默认开启"（用户要求），
      * 而这个字段在新建配置时代表的就是键盘样式。
      *
-     * ⚠️ gamepad2 的"默认不显示"**不能靠这里**（一个字段只有一个默认值），
+     * ⚠️ 手柄样式的"默认不显示"**不能靠这里**（一个字段只有一个默认值），
      * 而是:
      * - **老配置**（JSON 里没有这个键）→ 解码时按样式补 `false`；
      * - **布局/设置页判断**→ 走 [defaultShowSpaceKey]。
@@ -467,7 +524,7 @@ data class KeyStrokesConfig(
      *   SHIFT            SHIFT
      * ```
      *
-     * ⚠️ **只在键盘样式有意义**:gamepad2 没有 WASD，
+     * ⚠️ **只在键盘样式有意义**:手柄没有 WASD，
      * 它的行顺序由 [aButtonOnTop] 管。
      *
      * ⚠️ 与 [aButtonOnTop] 一样，**仅在 [showSpaceKey] 为真时有意义** ——
@@ -553,24 +610,12 @@ data class KeyStrokesConfig(
      */
     val keyGapPercent: Int = 100,
 
-    /**
-     * 模式 2 / 3 的 CPS 文本模板。
+    /*
+     * ⚠️ `cpsTextTemplate` / `cpsTextTemplateMode1` 已删除（见上面 CPS 字段的说明）。
      *
-     * `(cps)` 是占位符，会被替换成实际数值；其余部分原样输出。
-     * 例如 `CPS: (cps)` → `CPS: 3`，`(cps) CPS` → `3 CPS`。
-     * 玩家习惯不同（前缀/后缀），所以做成模板而不是写死。
+     * 现在模板就是**键位文字本身**：用户想写 `CPS: (cps)` 就直接写在
+     * 键位文字里，渲染时占位符被替换成实时数值。
      */
-    val cpsTextTemplate: String = DEFAULT_CPS_TEMPLATE,
-    /**
-     * 模式 1 的 CPS 文本模板。
-     *
-     * 用**单独的占位符** `(cps2)`：模式 1 的 CPS 是接在 LMB / RMB 主文字后面的，
-     * 为 0 时应当什么都不显示，非 0 时才显示；而且前缀的空格是可调的
-     * （有人想要 `LMB 3`，有人想要 `LMB3`）。
-     *
-     * 因此这一段**自带空格**：`(cps2)` 展开为 `" 3"`（非 0）或 `""`（为 0）。
-     */
-    val cpsTextTemplateMode1: String = DEFAULT_CPS_TEMPLATE_MODE1,
     val keyMappings: List<KeyMapping> = defaultKeyMappings(),
     /**
      * Live2D 样式专用的配置。
@@ -875,14 +920,14 @@ fun defaultKeyMappings(): List<KeyMapping> = listOf(
  * ⚠️ 早期这里用的是自造伪键码（768/769），现已统一成真实键码
  * `BTN_TL2` / `BTN_TR2` —— 见 `KeyCodes.PSEUDO_KEY_TRIGGER_*` 的说明。
  */
-fun gamepad2KeyMappings(): List<KeyMapping> = listOf(
+fun gamepadKeyMappings(): List<KeyMapping> = listOf(
     /*
      * ⚠️ 槽位 id 用 **`A_BUTTON`**，不是 `SPACE`。
      *
      * `A_BUTTON` 就是屏幕上那个"A"（横跨两列、在 LT/RT 下面那张卡片），
      * 对应键盘样式里 space 的位置 —— 用户的原话:"A 本身就指代 space"。
      *
-     * ⚠️ `SPACE` 那个槽位在 gamepad2 里**默认隐藏**
+     * ⚠️ `SPACE` 那个槽位在 手柄里**默认隐藏**
      * （`showSpaceKey = false`），所以不要往它上面绑东西。
      */
     KeyMapping(
@@ -997,11 +1042,11 @@ fun gamepad2KeyMappings(): List<KeyMapping> = listOf(
  * ============================================================
  * 它的输入来自屏幕坐标，由"触摸区域"回答"手指按哪里算操作哪个槽位"。
  *
- * ⚠️⚠️ 而**从 [gamepad2KeyMappings] 派生**（而不是自己写一份）:
+ * ⚠️⚠️ 而**从 [gamepadKeyMappings] 派生**（而不是自己写一份）:
  * 自己写的话，以后手柄那边加槽位或改结构，触屏这份不会跟着变。
  */
 fun touchingKeyMappings(): List<KeyMapping> =
-    gamepad2KeyMappings()
+    gamepadKeyMappings()
         /*
          * ⚠️ 去掉两类槽位:
          * - 肩键（LB/RB）—— **手柄专属**，用户明确要求触屏不要
@@ -1059,7 +1104,7 @@ fun touchingKeyMappings(): List<KeyMapping> =
  * |---|---|---|
  * | keystrokes | 显不显示 **SPACE 槽位** | ✅ **显示** |
  * | **touching** | 显不显示 **SPACE 槽位**（⚠️ 它**就是**触屏的 Space） | ✅ **显示** |
- * | gamepad2 | 显不显示 **SPACE 槽位**（与 [KeyStrokesConfig.showAButton] **同一屏幕位置**） | **不显示** |
+ * | 手柄 | 显不显示 **SPACE 槽位**（与 [KeyStrokesConfig.showAButton] **同一屏幕位置**） | **不显示** |
  *
  * 用户的原话:"key 样式，需要添加'显示 SPACE 键开关'（**默认开启**）"。
  * 以及（触屏）:
@@ -1070,12 +1115,12 @@ fun touchingKeyMappings(): List<KeyMapping> =
  * ⚠️ 而字段的默认值**只能有一个**。取 `true` 的话:
  *
  * - 老配置的 JSON 里没有这个键 → 读回来变 `true`
- *   → **gamepad2 老配置凭空多出一行空格，和 A 键重叠**；
- * - 新建的 gamepad2 配置也同样是 `true` → 同样重叠。
+ *   → **手柄老配置凭空多出一行空格，和 A 键重叠**；
+ * - 新建的手柄配置也同样是 `true` → 同样重叠。
  *
  * 取 `false` 的话键盘与触屏就不满足"默认开启"。
  *
- * ⚠️ 所以:字段默认值保持 `false`（gamepad2 那边永远安全），
+ * ⚠️ 所以:字段默认值保持 `false`（手柄那边永远安全），
  * **"默认开"由这个函数按样式表达**。
  * 布局、设置页、键位映射过滤都走它，就不会出现"三处各判一次、判断还不一样"。
  *
@@ -1192,10 +1237,6 @@ fun KeyStrokesConfig.resetParamsToDefault(
     animationDurationSec = preset.animationDurationSec,
     showShiftKey = preset.showShiftKey,
     showMouseButtons = preset.showMouseButtons,
-    mouseCpsEnabled = preset.mouseCpsEnabled,
-    mouseCpsMode = preset.mouseCpsMode,
-    cpsTextTemplate = preset.cpsTextTemplate,
-    cpsTextTemplateMode1 = preset.cpsTextTemplateMode1,
     keyMappings = preset.keyMappings,
     live2d = preset.live2d,
     /*
@@ -1209,16 +1250,20 @@ fun KeyStrokesConfig.resetParamsToDefault(
     customOpacityPercent = preset.customOpacityPercent,
     customTextScalePercent = preset.customTextScalePercent,
     /*
-     * ⚠️ 这里**故意不列 custom**（自定义 Key 的组件布局）。
+     * ⚠️ **自定义 Key 的组件布局也一起重置**（2026-12-13 用户决定）。
      *
-     * 与上面 Live2D 那次踩坑是同一类问题的镜像：`resetParamsToDefault` 是一份
-     * "必须枚举全部字段"的清单，漏一个就是"某个设置重置不掉"。
-     * 但"重置参数"对自定义 Key 的含义与别处不同 ——
-     * 用户在编辑器里摆的布局**本身就是这份配置的主要内容**，
-     * 把它一并抹掉等于删了用户的成品。
+     * 这里原本**故意不列** `custom`，理由是"布局是用户的创作，抹掉等于删成品"，
+     * 那时把重置入口单独放在编辑器的「恢复默认布局」按钮上。
      *
-     * 所以自定义布局的重置**单独放在编辑器的"恢复默认布局"按钮上**，
-     * 让用户明确知道自己要丢掉的是什么。
-     * 加新字段时请照着这个标准判断：它是"参数"还是"用户的创作"。
+     * 但用户的实际判断是：**「重置参数」就该把所有参数都重置** ——
+     * 决定重置的人不会只想重置那几个固有参数、却保留一份手摆的布局。
+     * 而且那个入口藏在编辑器顶栏里，本身也几乎没人用。
+     *
+     * 所以：
+     * - 编辑器里的「恢复默认布局」**已删除**；
+     * - 统一由这里重置，用户在配置编辑页点「重置参数」即可。
+     *
+     * ⚠️ 加新字段时仍照这个标准判断：它属于这份配置，就列进来。
      */
+    custom = preset.custom,
 )

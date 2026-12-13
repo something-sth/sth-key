@@ -1,6 +1,8 @@
 package com.something.sthkey.domain.style
 
 import com.something.sthkey.domain.config.KeyStrokesConfig
+import com.something.sthkey.domain.config.defaultKeyMappings
+import com.something.sthkey.domain.config.gamepadKeyMappings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,6 +29,14 @@ import org.junit.Test
  */
 class CpsKeyHeightTest {
 
+    /**
+     * ⚠️ CPS 不再有开关字段（2026-12-12），改成**键位文字里写占位符**。
+     *
+     * 键高现在由"文字里有没有换行"决定（[KeyLayout] 里的 `hasLineBreak`），
+     * 所以 `mode` 的意义变成：
+     * - 1 → 单行（`LMB(cps2)`），键高**不变**
+     * - 3 → 两行（`LMB\nCPS: (cps)`），键**变高**
+     */
     private fun config(
         enabled: Boolean = true,
         mode: Int,
@@ -35,9 +45,20 @@ class CpsKeyHeightTest {
         id = "test-cps",
         name = "测试",
         styleId = StyleId.KEYSTROKES,
-        mouseCpsEnabled = enabled,
-        mouseCpsMode = mode,
         showMouseButtons = showMouse,
+        keyMappings = (if (!enabled) {
+            defaultKeyMappings()
+        } else {
+            defaultKeyMappings().map { mapping ->
+                if (mapping.id != "LMB") {
+                    mapping
+                } else if (mode == 1) {
+                    mapping.copy(displayText = "LMB(cps2)")
+                } else {
+                    mapping.copy(displayText = "LMB\\nCPS: (cps)")
+                }
+            }
+        }),
     )
 
     private fun box(config: KeyStrokesConfig, slotId: String) =
@@ -165,5 +186,84 @@ class CpsKeyHeightTest {
             box(flat, "LMB").height,
             0.01f,
         )
+    }
+
+    /* ============================================================
+     * ⚠️⚠️ 回归：**没有占位符的键面文字不能被抹掉**
+     * ============================================================ */
+
+    /**
+     * 用户实测："LMB 与 RMB 键的字符都消失了，手柄的 LT/RT 也是，新建配置也一样"。
+     *
+     * 根因：`formatCpsTemplate(..., hideWhenZero = true)` 在 `cps <= 0` 时
+     * **直接返回空字符串**（那是为 `(cps2)` 后缀设计的）。
+     * 我对**整个 label** 调用了它，于是 `LMB` 这种不含占位符的文字被整段抹掉。
+     *
+     * 这个用例钉住：**不含占位符的文字必须原样保留**。
+     */
+    @Test
+    fun `不含占位符的键面文字必须原样保留`() {
+        /* 默认配置：LMB / RMB 的文字里没有占位符 */
+        val config = config(enabled = false, mode = 1)
+
+        assertEquals("LMB 不能被抹掉", "LMB", box(config, "LMB").label)
+        assertEquals("RMB 不能被抹掉", "RMB", box(config, "RMB").label)
+        assertEquals("W 不能被抹掉", "W", box(config, "W").label)
+    }
+
+    /**
+     * ⚠️⚠️ 回归：**含占位符时，占位符周围的文字不能被抹掉**。
+     *
+     * 第二版 bug：我改用 `formatCpsTemplate(hideWhenZero = true)` 处理整段文字，
+     * 它仍然在 `cps <= 0` 时返回**空字符串** —— 于是 `LMB(cps2)` 在
+     * 没按鼠标时整体变成空气。
+     *
+     * 正确做法（自定义 Key 早就在用的）：`CustomLayout.renderCpsText` ——
+     * 只把**占位符本身**换成内容，周围文字保留。
+     */
+    @Test
+    fun `模式 1 的键面文字在 CPS 为 0 时仍保留 LMB`() {
+        val config = config(enabled = true, mode = 1)
+
+        assertEquals(
+            "`LMB(cps2)` 在 CPS=0 时应展开成 `LMB`（只剩主文字），而不是空串",
+            "LMB",
+            box(config, "LMB").label,
+        )
+    }
+
+    @Test
+    fun `模式 3 的键面文字在 CPS 为 0 时仍保留 LMB 和模板文字`() {
+        val config = config(enabled = true, mode = 3)
+
+        /*
+         * ⚠️ 期望值里是**转义的 `\n`**（反斜杠 + n 两个字符），不是真换行 ——
+         * 布局层只负责替换占位符；**转义还原发生在渲染层**
+         * （`KeyGrid` 里 `box.label.replace("\\n", "\n")`）。
+         * 用户手写的也是转义写法，所以这里保持原样才对。
+         */
+        assertEquals(
+            "`LMB\\nCPS: (cps)` 在 CPS=0 时应保留 LMB 和 `CPS: 0`",
+            "LMB\\nCPS: 0",
+            box(config, "LMB").label,
+        )
+    }
+
+    /**
+     * 手柄样式的 `LT` / `RT` 同样不能被抹掉
+     * （它们复用了 `LMB` / `RMB` 这两个槽位 id，文字由 `gamepadKeyMappings` 给出）。
+     */
+    @Test
+    fun `手柄样式的 LT 和 RT 文字必须保留`() {
+        val config = KeyStrokesConfig(
+            id = "test-gamepad",
+            name = "测试",
+            styleId = StyleId.GAMEPAD,
+            /* ⚠️ 必须用**手柄**的默认映射，键盘那套里文字是 LMB / RMB */
+            keyMappings = gamepadKeyMappings(),
+        )
+
+        assertEquals("LT 不能被抹掉", "LT", box(config, "LMB").label)
+        assertEquals("RT 不能被抹掉", "RT", box(config, "RMB").label)
     }
 }

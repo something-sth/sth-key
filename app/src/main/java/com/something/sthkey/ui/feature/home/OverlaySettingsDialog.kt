@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import com.something.sthkey.ui.component.ExpressiveSwitch
+import com.something.sthkey.ui.component.SettingSubtitlesVisibility
 import androidx.compose.ui.unit.dp
 import com.something.sthkey.domain.overlay.OverlayLayout
 import kotlin.math.roundToInt
@@ -66,6 +67,14 @@ fun OverlaySettingsDialog(
     onDismiss: () -> Unit,
 ) {
     /*
+     * ⚠️ 副标题是否显示（「显示设置项说明」开关）。
+     *
+     * 这里单独取一次而不是每处都读：**分割线**也要跟着它一起开关
+     * （见下面两条 `HorizontalDivider` 的条件）。
+     */
+    val showDescriptions = SettingSubtitlesVisibility.enabled
+
+    /*
      * 滑块上限 = 可用余量（屏幕 − 窗口）。
      *
      * 不用"半屏"：半屏偏移在多数机型上会被边界吃掉一大半，
@@ -101,15 +110,21 @@ fun OverlaySettingsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = "可触摸", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text = if (layout.touchable) {
-                                "可以拖动窗口；此时偏移滑块不可调（直接拖更直观）"
-                            } else {
-                                "纯贴图：不能拖动、也不会拦截点击；用下面的滑块调整位置"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        /*
+                         * 受「显示设置项说明」控制 —— 这是**功能解释**，
+                         * 关掉开关的用户早就知道这两个开关干嘛的。
+                         */
+                        if (showDescriptions) {
+                            Text(
+                                text = if (layout.touchable) {
+                                    "可以拖动窗口；此时偏移滑块不可调（直接拖更直观）"
+                                } else {
+                                    "纯贴图：不能拖动、也不会拦截点击；用下面的滑块调整位置"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     ExpressiveSwitch(
                         checked = layout.touchable,
@@ -117,7 +132,18 @@ fun OverlaySettingsDialog(
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                /*
+                 * ⚠️ 分割线**只在有副标题时画**（2026-12-12）。
+                 *
+                 * 关掉「显示设置项说明」后两行都只剩标题，行高很矮；
+                 * 此时再夹两条横线，视觉上是"两条线夹着两个开关"，
+                 * 又挤又突兀（用户："关闭描述后会变得很难看"）。
+                 *
+                 * 没有副标题时**不画线**，两个开关直接堆叠，留白由行距自己撑开。
+                 */
+                if (showDescriptions) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
 
                 /*
                  * 「可移出屏幕外」—— 用户要求放在「可触摸」**下面**。
@@ -131,15 +157,17 @@ fun OverlaySettingsDialog(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(text = "可移出屏幕外", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            text = if (layout.movableOffScreen) {
-                                "可以拖到屏幕外面（至少会留一条边，以便还能拖回来）"
-                            } else {
-                                "窗口被限制在屏幕内；打开后可以拖出去"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        if (showDescriptions) {
+                            Text(
+                                text = if (layout.movableOffScreen) {
+                                    "可以拖到屏幕外面（至少会留一条边，以便还能拖回来）"
+                                } else {
+                                    "窗口被限制在屏幕内；打开后可以拖出去"
+                                },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                     ExpressiveSwitch(
                         checked = layout.movableOffScreen,
@@ -147,7 +175,10 @@ fun OverlaySettingsDialog(
                     )
                 }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                /* ⚠️ 同上：有副标题才画线 */
+                if (showDescriptions) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                }
 
                 OffsetSlider(
                     label = "X 轴偏移",
@@ -166,8 +197,15 @@ fun OverlaySettingsDialog(
                 )
 
                 if (!offsetEnabled) {
+                    /*
+                     * ⚠️ 这条**不受开关控制**（essential）。
+                     *
+                     * 滑块是**禁用**状态，用户会以为"坏了" ——
+                     * 不告诉他为什么灰着，等于让他去猜。
+                     * 属于"不写用户就会困惑/失败"的那一类。
+                     */
                     Text(
-                        text = "想用滑块调位置，请先关闭上面的「可触摸」。",
+                        text = "想用滑块调位置，请先关闭上面的「可触摸」",
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -185,11 +223,17 @@ fun OverlaySettingsDialog(
                     Text(text = "重置位置与偏移", modifier = Modifier.padding(start = 8.dp))
                 }
 
-                Text(
-                    text = "位置与偏移仅存本机，不随配置导出。",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                /*
+                 * 受「显示设置项说明」控制：这是**行为解释**
+                 * （为什么换机后位置不对），不是操作必需的信息。
+                 */
+                if (showDescriptions) {
+                    Text(
+                        text = "位置与偏移仅存本机，不随配置导出",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         },
         confirmButton = {

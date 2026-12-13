@@ -89,6 +89,16 @@ import kotlinx.coroutines.withContext
 
 
 /**
+ * 空描述的占位串。
+ *
+ * ⚠️ 不能画空格，也不能不画 —— 不画的话卡片会矮一截（高度不统一），
+ * 画空格的话看起来像渲染坏了。
+ *
+ * 四个字，简短，而且**告诉用户这里本该是描述**，不是废话。
+ */
+private const val DESCRIPTION_PLACEHOLDER = "暂无描述"
+
+/**
  * 配置列表页（配置 Tab 的首页）。
  *
  * ============================================================
@@ -400,7 +410,7 @@ fun ConfigListScreen(
 
     ScrollableScreen(
         title = "配置",
-        subtitle = "点击卡片编辑它；悬浮窗开关在主页",
+        subtitle = "点卡片编辑",
         modifier = modifier,
         actions = {
             /*
@@ -801,23 +811,47 @@ internal fun ConfigCard(
             )
 
             /*
-             * 描述：可以被设置页关掉。
+             * ============================================================
+             * 描述：**永远占一行**，卡片高度才统一（2026-12-12）
+             * ============================================================
+             * 遗留很久的 bug：描述短的配置卡片比描述长的矮一截。
              *
-             * 关掉之后**整块不占位置**（而不是留一段空白）——
-             * 否则"关掉描述"只是少了一行字，卡片高度没变，达不到紧凑的目的。
+             * 原因有两个，**都修了**：
+             * 1. `maxLines = 2` —— 长描述占两行、短描述一行，
+             *    所以改成 **`maxLines = 1`**（超出用省略号）；
+             * 2. 原来 `if (isNotBlank())` 包着整块，**空描述时连 `Spacer` 都不画** ——
+             *    现在 `Spacer` 和 `Text` 都在外面，空描述时显示占位串，
+             *    保证每个卡片**必然**占同样多的高度。
              *
-             * ⚠️ 没有描述时也整块不渲染：`config.description` 与
-             * `config.style.description` 都可能是空的，那时留着就是一个空行。
+             * ⚠️⚠️ 删掉了 `config.style.description` 回退（用户要求）。
+             * 以前配置没写描述时，卡片会显示**样式自带的说明**
+             * （"按键显示：可自定义键位、颜色…"）。那是两层错：
+             * - 它是**样式**的说明，不是**用户配置**的描述；
+             * - 用户会以为"我写过这句话"。
+             * 而且这类"这个功能是干嘛的"文案本身就是废话（skill 规则 1）。
+             *
+             * 所以空描述就显示 **`暂无描述`** —— 简短说明"这里本该有描述，但没填"。
+             * 换成真占位串而不是画空格，见用户要求："空描述时画一个空格会看起来很突兀"。
+             *
+             * ⚠️ 关闭描述（设置页的 `showDescription`）时**整块不渲染**：
+             * 那个开关的目的就是让卡片变矮；所有卡片一起矮，仍然统一。
              */
-            val description = config.description.ifBlank { config.style.description }
-            if (showDescription && description.isNotBlank()) {
+            if (showDescription) {
                 Spacer(modifier = Modifier.height(2.dp))
 
+                val description = config.description
+                val isBlank = description.isBlank()
                 Text(
-                    text = description,
+                    text = if (isBlank) DESCRIPTION_PLACEHOLDER else description,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    /* ⚠️ 占位串用更淡的颜色，和"用户真写了描述"区分开 */
+                    color = if (isBlank) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    /* ⚠️ 1 行：长描述占两行就会让卡片变高 */
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

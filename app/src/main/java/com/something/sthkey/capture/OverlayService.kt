@@ -1,5 +1,7 @@
 package com.something.sthkey.capture
 
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER_MODE1
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -657,9 +659,20 @@ class OverlayService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         val cpsSlots = KeyLayout.keys(config)
             .map { it.slotId }
             .filter { it == KeyLayout.Id.CPS_L || it == KeyLayout.Id.CPS_R }
+        /*
+         * ⚠️ 不再有 `mouseCpsEnabled` / `mouseCpsMode` 字段（2026-12-12）——
+         * CPS 由**键位文字里的占位符**决定，所以诊断日志改成报告
+         * "哪些槽位写了占位符"。
+         */
+        val cpsPlaceholderSlots = config.keyMappings
+            .filter {
+                it.displayText.contains(CPS_PLACEHOLDER) ||
+                    it.displayText.contains(CPS_PLACEHOLDER_MODE1)
+            }
+            .map { it.id }
         AppLog.i(
             TAG,
-            "CPS 诊断 ｜ 开关=${config.mouseCpsEnabled} ｜ 模式=${config.mouseCpsMode} ｜ " +
+            "CPS 诊断 ｜ 写了占位符的槽位=${cpsPlaceholderSlots.ifEmpty { listOf("无") }} ｜ " +
                 "显示鼠标键=${config.showMouseButtons} ｜ " +
                 "独立槽位=${cpsSlots.ifEmpty { listOf("无") }} ｜ " +
                 "当前计数=${cpsSnapshot.ifEmpty { mapOf("（还没有计数）" to 0) }}",

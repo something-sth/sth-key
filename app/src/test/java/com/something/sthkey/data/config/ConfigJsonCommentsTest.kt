@@ -23,8 +23,7 @@ class ConfigJsonCommentsTest {
 
     private val styles = listOf(
         StyleId.KEYSTROKES,
-        StyleId.GAMEPAD1,
-        StyleId.GAMEPAD2,
+        StyleId.GAMEPAD,
         StyleId.TOUCHING,
         StyleId.CUSTOM_KEY,
         StyleId.KEYBOARD_CAT,

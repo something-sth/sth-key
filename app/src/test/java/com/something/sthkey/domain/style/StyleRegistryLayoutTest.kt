@@ -105,7 +105,7 @@ class StyleRegistryLayoutTest {
 
     @Test
     fun `gamepad2 的注册宽度与内容一致`() {
-        val c = config(StyleId.GAMEPAD2)
+        val c = config(StyleId.GAMEPAD)
         val registered = OverlayStyleRegistry.baseSizeOf(c).width
 
         assertEquals(
@@ -126,7 +126,7 @@ class StyleRegistryLayoutTest {
      */
     @Test
     fun `gamepad2 的注册高度够装下内容`() {
-        val c = config(StyleId.GAMEPAD2)
+        val c = config(StyleId.GAMEPAD)
         val registered = OverlayStyleRegistry.baseSizeOf(c).height
         val bottom = contentBottom(c)
 
@@ -142,37 +142,46 @@ class StyleRegistryLayoutTest {
     }
 
     /* ============================================================
-     * gamepad1 —— 暂时下线
+     * gamepad2 → gamepad 的**老配置迁移**（2026-12-12）
      * ============================================================ */
 
     /**
-     * ⚠️ gamepad1 **暂时不在可用列表里**（用户要求先注释掉）。
+     * 老配置写的是 `"gamepad2"`，新版只有 `"gamepad"`。
      *
-     * 用户的原话:"gamepad1 配置暂时先不考虑了，先注释掉吧回头有时间再做"。
-     *
-     * ⚠️ 这条不是"测实现"，而是**防止有人以为它坏了**:
-     * `StyleId.GAMEPAD1` 这个常量还在（样式 id 是持久化契约，不能删），
-     * 但注册被注释掉了 —— 于是 `resolveOrDefault(GAMEPAD1)` 会**回落到
-     * 键盘样式**，而那是**有意**的降级（老配置里如果有 gamepad1，
-     * 至少还能显示成键盘样式，而不是白屏或崩掉）。
+     * ⚠️ 这条不是"测实现"，而是**防止用户升级后配置看起来坏了**：
+     * 不迁移的话 `gamepad2` 会被当成"未知样式"，回落到键盘布局 ——
+     * 用户的手柄配置会突然变成键盘样式。
      */
     @Test
-    fun `gamepad1 暂时不在可用样式列表里`() {
+    fun `老 gamepad2 配置迁移成 gamepad 而不是回落键盘`() {
         val ids = OverlayStyleRegistry.available().map { it.id }
 
-        assertFalse(
-            "gamepad1 已被注释下线，不该出现在可用列表里",
-            StyleId.GAMEPAD1 in ids,
-        )
         assertTrue("键盘样式必须在", StyleId.KEYSTROKES in ids)
-        assertTrue("gamepad2 必须在", StyleId.GAMEPAD2 in ids)
+        assertTrue("gamepad 必须在", StyleId.GAMEPAD in ids)
 
-        /* 老配置里的 gamepad1 会**降级成键盘样式**的尺寸，不是崩掉 */
+        /* 老 id 解析出来必须是手柄样式，且**不是**回落的键盘样式 */
         assertEquals(
-            "gamepad1 下线后应当降级成键盘样式的宽度",
-            KeyLayout.BASE_WIDTH,
-            OverlayStyleRegistry.baseSizeOf(config(StyleId.GAMEPAD1)).width,
+            "老 gamepad2 应当迁移成 gamepad",
+            StyleId.GAMEPAD,
+            OverlayStyleRegistry.resolveOrDefault(StyleId.LEGACY_GAMEPAD2).id,
+        )
+
+        /* 迁移后的尺寸与手柄样式一致（走 KeyLayout，与键盘宽度相同但语义是手柄） */
+        assertEquals(
+            "迁移后应当按手柄样式算尺寸",
+            OverlayStyleRegistry.baseSizeOf(config(StyleId.GAMEPAD)).width,
+            OverlayStyleRegistry.baseSizeOf(config(StyleId.LEGACY_GAMEPAD2)).width,
             0.01f,
+        )
+    }
+
+    /** gamepad1 已彻底删除：老配置里出现它时安全回落默认样式（不是崩掉） */
+    @Test
+    fun `已删除的 gamepad1 安全回落到默认样式`() {
+        assertEquals(
+            "gamepad1 已删除，应当回落默认样式",
+            OverlayStyleRegistry.defaultStyleId,
+            OverlayStyleRegistry.resolveOrDefault("gamepad1").id,
         )
     }
 
@@ -238,7 +247,7 @@ class StyleRegistryLayoutTest {
      */
     @Test
     fun `报告各槽位的精确边界`() {
-        listOf(StyleId.KEYSTROKES, StyleId.GAMEPAD2).forEach { styleId ->
+        listOf(StyleId.KEYSTROKES, StyleId.GAMEPAD).forEach { styleId ->
             reportSlots(styleId)
         }
         assertTrue("报告已打印（见标准输出）", true)

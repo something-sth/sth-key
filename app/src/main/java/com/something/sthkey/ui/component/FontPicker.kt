@@ -1,5 +1,6 @@
 package com.something.sthkey.ui.component
 
+import com.something.sthkey.ui.component.MarkdownText
 import androidx.compose.foundation.Canvas
 import com.something.sthkey.ui.overlay.BitmapTextLayout
 import com.something.sthkey.ui.overlay.layoutBitmapText
@@ -385,7 +386,8 @@ internal fun FontListDialog(
 
                     Spacer(modifier = Modifier.height(4.dp))
 
-                    Text(
+                    /* ⚠️ 用 `MarkdownText`：导入提示里有 `**只能显示 ASCII**` 这种加粗 */
+                    MarkdownText(
                         text = importHint,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

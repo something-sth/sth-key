@@ -1,6 +1,7 @@
 package com.something.sthkey.domain.style
 
 import com.something.sthkey.domain.config.KeyStrokesConfig
+import com.something.sthkey.domain.config.TextOutline
 import com.something.sthkey.domain.config.TextShadow
 
 /**
@@ -29,7 +30,7 @@ object KeyStyleResolver {
     }
 
     /**
-     * 描边颜色（按状态）。
+     * **键帽**描边颜色（按状态）。
      *
      * ⚠️ 这里**不再有"跟随样式默认色"的回退**：颜色已经搬进
      * [com.something.sthkey.domain.config.ColorSet]，默认值就是跟随文字色，
@@ -42,6 +43,17 @@ object KeyStyleResolver {
         return argb(rgb, alpha)
     }
 
+    /** **文字**描边颜色（按状态）；默认取键帽色，见 `ColorSet.textOutline*` */
+    fun textOutlineColor(config: KeyStrokesConfig, pressed: Boolean): Int {
+        val rgb = if (pressed) config.colors.textOutlineDown else config.colors.textOutlineUp
+        val alpha = if (pressed) {
+            config.opacity.textOutlineDown
+        } else {
+            config.opacity.textOutlineUp
+        }
+        return argb(rgb, alpha)
+    }
+
     /** 文字阴影颜色（按状态） */
     fun shadowColor(config: KeyStrokesConfig, pressed: Boolean): Int {
         val rgb = if (pressed) config.colors.shadowDown else config.colors.shadowUp
@@ -49,9 +61,25 @@ object KeyStyleResolver {
         return argb(rgb, alpha)
     }
 
-    /** 描边宽度（dp）；未启用描边时返回 0 */
+    /** **键帽**描边宽度（dp）；未启用描边时返回 0 */
     fun outlineWidth(config: KeyStrokesConfig): Float =
         if (config.outline.enabled) config.outline.width.coerceIn(0.5f, 5f) else 0f
+
+    /**
+     * **文字**描边宽度（dp）；未启用时返回 0。
+     *
+     * ⚠️ 与 [outlineWidth] 并列但**互相独立**：两个开关、两条宽度，
+     * 用户常常只想开其中一个。
+     */
+    fun textOutlineWidth(config: KeyStrokesConfig): Float =
+        if (config.textOutline.enabled) {
+            config.textOutline.width.coerceIn(
+                TextOutline.WIDTH_MIN,
+                TextOutline.WIDTH_MAX,
+            )
+        } else {
+            0f
+        }
 
     /**
      * 阴影参数（dp）；未启用时返回 null。

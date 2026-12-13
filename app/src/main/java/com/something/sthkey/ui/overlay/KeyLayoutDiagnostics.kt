@@ -1,5 +1,7 @@
 package com.something.sthkey.ui.overlay
 
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER_MODE1
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER
 import com.something.sthkey.capture.LiveWindow
 import com.something.sthkey.domain.custom.CustomLayout
 import com.something.sthkey.domain.style.KeyLayout
@@ -41,9 +43,18 @@ fun keyLayoutDiagnosticReport(live: LiveWindow): String {
     sb.appendLine("  整体缩放 scalePercent = ${config.scalePercent}")
     sb.appendLine("  文字缩放 textScalePercent = ${config.textScalePercent}")
     sb.appendLine("  显示 Shift = ${config.showShiftKey}，显示鼠标键 = ${config.showMouseButtons}")
+    /*
+     * ⚠️ 不再有 `mouseCpsEnabled` / `mouseCpsMode`（2026-12-12，字段已删）——
+     * CPS 由**键位文字里的占位符**决定，所以这里报告"哪些槽位写了占位符"。
+     */
+    val cpsPlaceholderSlots = config.keyMappings
+        .filter {
+            it.displayText.contains(CPS_PLACEHOLDER) ||
+                it.displayText.contains(CPS_PLACEHOLDER_MODE1)
+        }
+        .map { it.id }
     sb.appendLine(
-        "  CPS = ${config.mouseCpsEnabled}" +
-            (if (config.mouseCpsEnabled) "（模式 ${config.mouseCpsMode}）" else ""),
+        "  CPS 占位符 = ${cpsPlaceholderSlots.ifEmpty { listOf("无") }}",
     )
 
     val scale = KeyLayout.uiScale(config)

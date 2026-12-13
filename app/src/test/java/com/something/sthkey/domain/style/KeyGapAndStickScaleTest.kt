@@ -166,7 +166,7 @@ class KeyGapAndStickScaleTest {
     fun `摇杆放到最大也不会互相重叠`() {
         /* 用一个远大于上限的值 —— 布局必须自己夹住 */
         val c = config(
-            styleId = StyleId.GAMEPAD2,
+            styleId = StyleId.GAMEPAD,
             joystick = JoystickStyle(sizeScale = 99f),
         )
         val left = boxesOf(c).first { it.slotId == KeyLayout.Id.JOYSTICK_LEFT }
@@ -187,7 +187,7 @@ class KeyGapAndStickScaleTest {
             val js = JoystickStyle(sizeScale = s)
             println("sizeScale=$s -> JoystickStyle.sizeScale=${js.sizeScale}")
             val c = KeyStrokesConfig(
-                id = "t", name = "t", styleId = StyleId.GAMEPAD2, joystick = js,
+                id = "t", name = "t", styleId = StyleId.GAMEPAD, joystick = js,
             )
             KeyLayout.keys(c).filter { it.slotId.startsWith("JOYSTICK") }.forEach {
                 println("  ${it.slotId}: width=${it.width} centerX=${it.centerX}")
@@ -199,10 +199,10 @@ class KeyGapAndStickScaleTest {
     /** 摇杆缩放生效（否则滑块没用） */
     @Test
     fun `摇杆缩放会改变摇杆边长`() {
-        val normal = boxesOf(config(styleId = StyleId.GAMEPAD2))
+        val normal = boxesOf(config(styleId = StyleId.GAMEPAD))
             .first { it.slotId == KeyLayout.Id.JOYSTICK_LEFT }
         val bigger = boxesOf(
-            config(styleId = StyleId.GAMEPAD2, joystick = JoystickStyle(sizeScale = 1.05f)),
+            config(styleId = StyleId.GAMEPAD, joystick = JoystickStyle(sizeScale = 1.05f)),
         ).first { it.slotId == KeyLayout.Id.JOYSTICK_LEFT }
 
         assertTrue(
@@ -220,8 +220,8 @@ class KeyGapAndStickScaleTest {
      */
     @Test
     fun `摇杆缩放只改高度不改窗口宽度`() {
-        val normal = config(styleId = StyleId.GAMEPAD2)
-        val bigger = config(styleId = StyleId.GAMEPAD2, joystick = JoystickStyle(sizeScale = 1.05f))
+        val normal = config(styleId = StyleId.GAMEPAD)
+        val bigger = config(styleId = StyleId.GAMEPAD, joystick = JoystickStyle(sizeScale = 1.05f))
 
         assertEquals(
             "注册宽度不该变",
@@ -238,10 +238,10 @@ class KeyGapAndStickScaleTest {
     /** 摇杆缩放**以中心为锚点** —— 放大后中心不动 */
     @Test
     fun `摇杆缩放不改变摇杆中心`() {
-        val normal = boxesOf(config(styleId = StyleId.GAMEPAD2))
+        val normal = boxesOf(config(styleId = StyleId.GAMEPAD))
             .first { it.slotId == KeyLayout.Id.JOYSTICK_LEFT }
         val bigger = boxesOf(
-            config(styleId = StyleId.GAMEPAD2, joystick = JoystickStyle(sizeScale = 1.05f)),
+            config(styleId = StyleId.GAMEPAD, joystick = JoystickStyle(sizeScale = 1.05f)),
         ).first { it.slotId == KeyLayout.Id.JOYSTICK_LEFT }
 
         assertEquals(

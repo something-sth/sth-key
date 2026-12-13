@@ -48,8 +48,8 @@ android {
         // targetSdk 保持 36：它决定运行时行为（是否受新版系统限制），
         // 与"用什么 SDK 编译"是两件事，没必要跟着一起升
         targetSdk = 36
-        versionCode = 289
-        versionName = "2.8.9"
+        versionCode = 290
+        versionName = "2.9.0"
 
         buildConfigField("String", "BUILD_TAG", "\"$buildTag\"")
 
@@ -250,6 +250,8 @@ dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
+    /* 图层拖动排序（见 LayerPanel 的说明） */
+    implementation(libs.reorderable)
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
     implementation(libs.androidx.compose.ui.tooling.preview)

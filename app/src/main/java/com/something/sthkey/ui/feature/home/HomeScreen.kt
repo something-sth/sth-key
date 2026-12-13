@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +80,8 @@ import com.something.sthkey.domain.style.OverlayStyleRegistry
 import com.something.sthkey.ui.component.CardDivider
 import com.something.sthkey.ui.component.ExpressiveSwitch
 import com.something.sthkey.ui.component.IconTileButton
+import com.something.sthkey.ui.component.LocalBottomBarInset
+import com.something.sthkey.ui.component.LocalTopBarScrollConnection
 import com.something.sthkey.ui.component.ScreenScaffold
 import com.something.sthkey.ui.component.SectionHint
 import com.something.sthkey.ui.component.SettingRowSurface
@@ -264,8 +267,8 @@ fun HomeScreen(
     }
 
     ScreenScaffold(
-        title = "主页",
-        subtitle = "打开配置开关即可显示悬浮窗（可多开）。",
+        title = "sth key",
+        subtitle = "开开关即显示（可多开）",
         modifier = modifier,
     ) { innerPadding ->
         /*
@@ -287,8 +290,27 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                /*
+                 * ⚠️ 顺序很关键，与 SukiSU 同款：
+                 *   1. `padding(innerPadding)` —— 避让顶栏（折叠顶栏的当前高度，Scaffold 会给）
+                 *   2. `padding(bottom = LocalBottomBarInset)` —— 额外避让悬浮底栏
+                 *   3. `nestedScroll(...)` —— 顶栏折叠要收滚动偏移
+                 *   4. `verticalScroll(...)` —— 真正的滚动容器
+                 *   5. `padding(horizontal)` —— 内容左右留白
+                 *
+                 * ⚠️ 前两步必须在 `verticalScroll` **之前**：那样它们算"容器退让"，
+                 * 滚动区整体变小；放到之后会变成"内容内边距"，滚动区不变，
+                 * 底部避让就失效了（之前主页最后一个配置被底栏挡住就是这个原因）。
+                 *
+                 * ⚠️ `nestedScroll` 也必须在 `verticalScroll` **之前**（外层），
+                 * 否则收不到滚动偏移，大标题永远不收缩。
+                 */
                 .padding(innerPadding)
+                .padding(bottom = LocalBottomBarInset.current)
+                .let { m ->
+                    LocalTopBarScrollConnection.current?.let { m.nestedScroll(it) } ?: m
+                }
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -412,11 +434,11 @@ fun HomeScreen(
             }
 
             SectionHint(
+                /* 精简：空态说明"开关与窗口一一对应"，有窗口时只报数量 */
                 text = if (enabledIds.isEmpty()) {
-                    "每个开关对应屏幕上的一个悬浮窗；可以只开一个，也可以同时开多个。"
+                    "每个开关对应一个悬浮窗，可多开"
                 } else {
-                    "正在显示 ${enabledIds.size} 个悬浮窗（直接拖动可移动位置）。" +
-                        "全部关闭后才会停止按键监听。"
+                    "正在显示 ${enabledIds.size} 个悬浮窗"
                 },
             )
 
@@ -507,7 +529,7 @@ fun HomeScreen(
              * ============================================================
              */
 
-            SectionHint(text = "提示：键位、颜色与不透明度在「配置」页调整，立即生效。")
+            SectionHint(text = "键位与颜色在「配置」页调整")
 
             Spacer(modifier = Modifier.height(24.dp))
         }

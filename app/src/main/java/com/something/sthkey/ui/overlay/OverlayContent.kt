@@ -1,5 +1,7 @@
 package com.something.sthkey.ui.overlay
 
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER_MODE1
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,8 +45,7 @@ import com.something.sthkey.domain.style.KeyLayout
 import com.something.sthkey.domain.style.OverlayStyleRegistry
 import com.something.sthkey.domain.style.StyleId
 import com.something.sthkey.domain.style.touchEffectiveRegions
-import com.something.sthkey.ui.overlay.gamepad.Gamepad1Content
-import com.something.sthkey.ui.overlay.gamepad.Gamepad2Content
+import com.something.sthkey.ui.overlay.gamepad.GamepadContent
 import kotlinx.coroutines.delay
 
 /**
@@ -227,7 +228,14 @@ fun OverlayContent(
          * 每次重组都算一遍布局是白费功夫。
          */
         else -> remember(current) {
-            current.mouseCpsEnabled || KeyLayout.keys(current).any {
+            /*
+             * ⚠️ 不再看 `mouseCpsEnabled`（字段已删，2026-12-12）——
+             * 判据换成"键位文字里有没有占位符 **或** 布局里有没有独立 CPS 槽位"。
+             */
+            current.keyMappings.any {
+                it.displayText.contains(CPS_PLACEHOLDER) ||
+                    it.displayText.contains(CPS_PLACEHOLDER_MODE1)
+            } || KeyLayout.keys(current).any {
                 it.slotId == KeyLayout.Id.CPS_L || it.slotId == KeyLayout.Id.CPS_R
             }
         }
@@ -260,37 +268,34 @@ fun OverlayContent(
          */
         val sticks by CaptureSession.sticks.collectAsState()
 
-        if (current.styleId == StyleId.GAMEPAD1 || KeyLayout.usesJoystickLayout(current)) {
+        if (KeyLayout.usesJoystickLayout(current)) {
             /*
-             * 手柄样式。
+             * 手柄 / 触屏样式（都走"键盘布局 + 摇杆"）。
              *
              * ⚠️ 它们是**唯二**消费 [CaptureSession.sticks] 的样式 ——
              * 那个通道装的是归一化后的摇杆状态（`-1..1`）。
              * 键盘样式与自定义 Key 不看它（它们只有"按下/没按下"）。
              *
              * ⚠️ 判据用 `KeyLayout.usesJoystickLayout` 而不是
-             * `styleId == GAMEPAD2` —— 那个函数是"这个样式走不走
+             * `styleId == GAMEPAD` —— 那个函数是"这个样式走不走
              * 键盘布局 + 摇杆"的**唯一判据**，布局层与渲染层共用它。
              * 这里再写一遍比较，加样式时就会漏一处。
+             *
+             * 2026-12-12：原来这里还有一个 `StyleId.GAMEPAD1` 分支（独立的
+             * `Gamepad1Content`），该样式已随历史遗留代码一起删除。
              */
             val stickScale = factor * KeyLayout.uiScale(current)
 
-            if (current.styleId == StyleId.GAMEPAD1) {
-                Gamepad1Content(
-                    sticks = sticks,
-                    pressedCodes = pressedKeys,
-                    scale = stickScale,
-                )
-            } else if (current.styleId == StyleId.TOUCHING) {
+            if (current.styleId == StyleId.TOUCHING) {
                 /*
                  * ============================================================
                  * 触屏样式:布局与手柄共用，**摇杆读数来自屏幕触摸**
                  * ============================================================
                  * ⚠️ 它落在 `usesJoystickLayout` 那一支里（因为槽位布局确实
-                 * 与手柄一样），但**不能**走 `Gamepad2Content` ——
+                 * 与手柄一样），但**不能**走 `GamepadContent` ——
                  * 那边读的是 `CaptureSession.sticks`（物理手柄的轴）。
                  *
-                 * ⚠️ 所以这个分支必须在 `Gamepad2Content` **之前**。
+                 * ⚠️ 所以这个分支必须在 `GamepadContent` **之前**。
                  * 放到后面的话永远轮不到它，表现是"触屏悬浮窗画出来了，
                  * 但摇杆只跟着手柄动、碰屏幕没反应"。
                  */
@@ -499,7 +504,7 @@ fun OverlayContent(
                     cpsBySlot = cps,
                 )
             } else {
-                Gamepad2Content(
+                GamepadContent(
                     config = current,
                     sticks = sticks,
                     pressedCodes = pressedKeys,

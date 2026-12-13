@@ -74,6 +74,22 @@ sealed interface CustomComponent {
 
     /** 边框高度（基础坐标） */
     val height: Float
+
+    /**
+     * 是否**隐藏**（2026-12-13 图层功能）。
+     *
+     * ============================================================
+     * ⚠️ 隐藏 = **不渲染、不计入窗口尺寸**，但数据完整保留
+     * ============================================================
+     * 与删除的区别只有"还在不在组件列表里"。所以：
+     * - 画布上不画、悬浮窗上也不显示；
+     * - `CustomLayout.bounds()` 要把隐藏的排除掉（否则窗口会留一块空）；
+     * - 但图层列表里**仍然列出来**，用户随时能取消隐藏。
+     *
+     * ⚠️ 放在基接口上而不是某个子类：隐藏是**图层属性**，
+     * 按键 / 文本 / 媒体 / 摇杆都该有。
+     */
+    val hidden: Boolean
 }
 
 /**
@@ -172,6 +188,31 @@ data class ComponentStyle(
     val outlineDown: Long = 0x000000,
     val outlineOpacityUp: Int = 100,
     val outlineOpacityDown: Int = 100,
+
+    /*
+     * ============================================================
+     * **文字描边**（2026-12-12 新增，与上面的键帽描边**并列**）
+     *
+     * 「键帽描边」画的是键帽外框，「文字描边」画的是字形轮廓；
+     * 两者也不等于 [shadowEnabled] 那个文字阴影（阴影可模糊、可偏移）。
+     * ============================================================
+     */
+
+    /** 文字描边开关、粗细（dp） */
+    val textOutlineEnabled: Boolean = false,
+    val textOutlineWidth: Float = 1f,
+
+    /**
+     * 文字描边颜色（未按下 / 按下）。
+     *
+     * ⚠️ 默认取**键帽色**（`fillUp` / `fillDown`），不是文字色 ——
+     * 与「键帽描边默认跟随文字色」正好互补：描边要拉对比，
+     * 文字描边贴着文字，用键帽底色才看得出轮廓。
+     */
+    val textOutlineUp: Long = 0x000000,
+    val textOutlineDown: Long = 0xFFFFFF,
+    val textOutlineOpacityUp: Int = 100,
+    val textOutlineOpacityDown: Int = 100,
 
     /** 文字阴影（柔光 / 硬阴影），语义与 Key 样式完全一致 */
     val shadowEnabled: Boolean = false,
@@ -287,6 +328,8 @@ data class KeyComponent(
     /** 按下动画，语义与 Key 样式完全一致（见 [AnimationMode]） */
     val animationMode: AnimationMode = AnimationMode.DEFAULT,
     val animationDurationSec: Float = 0.1f,
+    /** 是否隐藏（图层功能）；见 [CustomComponent.hidden] 的说明 */
+    override val hidden: Boolean = false,
 ) : TextualComponent
 
 /**
@@ -358,6 +401,8 @@ data class TextComponent(
     override val textScalePercent: Int = 100,
     override val textOffsetX: Float = 0f,
     override val textOffsetY: Float = 0f,
+    /** 是否隐藏（图层功能）；见 [CustomComponent.hidden] 的说明 */
+    override val hidden: Boolean = false,
 ) : TextualComponent
 
 /**
@@ -477,6 +522,8 @@ data class MediaComponent(
 
     /** 描边颜色（24 位 RGB） */
     val outlineColor: Long = 0x000000,
+    /** 是否隐藏（图层功能）；见 [CustomComponent.hidden] 的说明 */
+    override val hidden: Boolean = false,
 ) : CustomComponent
 /**
  * **轮盘区域**里的方向。
@@ -580,8 +627,8 @@ const val LEGACY_CPS_SLOT_RIGHT = "RMB"
  * 硬塞进去的后果是实现里到处 `if (是摇杆) 忽略这个字段`——
  * 而那种"改了没反应"的设置项正是最招人烦的。
  *
- * ⚠️ 所以直接复用 [JoystickStyle]（「标准」样式 gamepad2 用的那一份）:
- * 用户的原话是"配置项要与'标准'样式（gamepad2）相同" ——
+ * ⚠️ 所以直接复用 [JoystickStyle]（手柄样式用的那一份）:
+ * 用户的原话是"配置项要与'标准'样式（手柄）相同" ——
  * **同一个类型**才能真正保证"相同"，各写一份迟早会漂移
  * （改了一边忘了另一边，两处摇杆长得不一样）。
  *
@@ -704,6 +751,8 @@ data class JoystickComponent(
      * （留着是为了"切过去又切回来时键位还在"，与 [side] 同一个理由）。
      */
     val inputKeyCodes: List<List<Int>> = DEFAULT_KEYBOARD_JOYSTICK_KEYS,
+    /** 是否隐藏（图层功能）；见 [CustomComponent.hidden] 的说明 */
+    override val hidden: Boolean = false,
 ) : CustomComponent {
     /**
      * 这一份组件是否**用得到** [side]（手柄摇杆才有左右之分）。

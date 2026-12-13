@@ -1,5 +1,6 @@
 package com.something.sthkey.domain.custom
 
+import com.something.sthkey.domain.style.hasLineBreak
 import com.something.sthkey.domain.config.CPS_PLACEHOLDER
 import com.something.sthkey.domain.config.CPS_PLACEHOLDER_MODE1
 import com.something.sthkey.domain.config.KeyStrokesConfig
@@ -209,15 +210,19 @@ object KeyToCustomConverter {
         }
 
         /* 把"丢了什么"如实记下来 —— 弹窗里说过会失去专有选项，这里给出具体是哪些 */
-        if (config.mouseCpsEnabled) {
-            notes += when (config.mouseCpsMode) {
-                1 -> "CPS 已写在鼠标键的文字里（模式 1）"
-                2 -> "CPS 已转成单独的文本组件（模式 2）"
-                // 模式 3 的两行靠换行符保留下来了，不是损失，所以如实说
-                else -> "CPS 已作为第二行并入鼠标键的文字（模式 3，用换行保留两行）"
+        /*
+         * ⚠️ 不再读 `mouseCpsEnabled` / `mouseCpsMode`（2026-12-12，字段已删）。
+         * 现在 CPS 就在**键位文字**里（占位符），转换时会原样带过去，
+         * 所以只要判断"文字里有没有占位符"就够了。
+         */
+        if (config.keyMappings.any {
+                it.displayText.contains(CPS_PLACEHOLDER) ||
+                    it.displayText.contains(CPS_PLACEHOLDER_MODE1)
             }
+        ) {
+            notes += "CPS 写在鼠标键的文字里，已原样带过来"
         }
-        notes += "转换后不再有「显示 Shift」「显示鼠标键」「CPS 模式」这些开关，" +
+        notes += "转换后不再有「显示 Shift」「显示鼠标键」这些开关，" +
             "要增删按键请直接在自定义编辑器里加删组件"
 
         return Result(
@@ -269,36 +274,28 @@ object KeyToCustomConverter {
     ): KeyComponent {
         val baseLabel = baseLabelOf(box, config)
 
-        val label = when {
-            !config.mouseCpsEnabled -> baseLabel
-            !isMouseSlot(box.slotId) -> baseLabel
-
-            config.mouseCpsMode == 1 ->
-                baseLabel + config.cpsTextTemplateMode1.ifBlank { CPS_PLACEHOLDER_MODE1 }
-
-            config.mouseCpsMode == 3 ->
-                /*
-                 * 键内两行 → 用**转义的换行符**（`\n` 两个字符）保留成两行。
-                 *
-                 * ⚠️ 刻意不用真的换行符：文字输入框是单行的，真的换行
-                 * 会让第二行**看不见但存在** —— 用户点那片空白还能改到文字，
-                 * 像是"在编辑一块空白"。转义写法在输入框里就是可见的 `\n`，
-                 * 所见即所得，也不会被误当成空行删掉。
-                 */
-                baseLabel + LINE_BREAK + config.cpsTextTemplate.ifBlank { CPS_PLACEHOLDER }
-
-            // 模式 2 的 CPS 是单独一行（静态组件），键面文字不带占位符
-            else -> baseLabel
-        }
+        /*
+         * ⚠️ 不再按 `mouseCpsEnabled` / `mouseCpsMode` 拼 CPS（2026-12-12，字段已删）。
+         *
+         * 现在 **CPS 就在键位文字里**（`LMB(cps2)` 或 `LMB\nCPS: (cps)`），
+         * 而 `box.label` 已经是布局层解析过占位符、还原过换行的结果
+         * （见 `KeyLayout.applyCpsLabels`）—— 所以**直接用它**即可，
+         * 转换时 CPS 会原样带进自定义 Key 的组件文字。
+         *
+         * ⚠️ 这意味着转换**不再丢 CPS**，反而比以前更保真。
+         */
+        val label = baseLabel
 
         /*
          * 模式 3 是键内两行，主文字的基准字号**比普通键小**
          * （28 而不是 35）—— 设计初衷就是防止文本过大不协调。
          * 其余模式（含模式 1 的 `LMB(cps2)` 单行写法）用普通键的字号。
          */
-        val twoLineCps = config.mouseCpsEnabled &&
-            config.mouseCpsMode == 3 &&
-            isMouseSlot(box.slotId)
+        /*
+         * ⚠️ 键内两行现在由**文字里有没有换行**判定（2026-12-12）——
+         * 原来按 `mouseCpsMode == 3`，字段已删。
+         */
+        val twoLineCps = isMouseSlot(box.slotId) && label.hasLineBreak()
 
         return KeyComponent(
             id = componentId(box.slotId, index),
@@ -411,13 +408,21 @@ object KeyToCustomConverter {
         index: Int,
     ): TextComponent {
         /*
-         * 用配置里的 CPS 模板，而不是 box.label。
+         * ⚠️ 不再用 `config.cpsTextTemplate`（字段已删，2026-12-12）。
          *
-         * `box.label` 是**已经替换过数字**的结果（转换这一刻的数值），
-         * 拿它当文字的话，这个组件就永远停在那个数字上了。
-         * 我们要的是模板 —— 它才是"持续显示 CPS"这件事本身。
+         * 现在 CPS 的写法就在**键位文字**里，所以这个独立文本组件的文字
+         * 直接取 `box.label` —— 它已经带着用户写的模板（含占位符）。
+         *
+         * ⚠️ `box.label` 是布局层**已经替换过数字**的结果（转换这一刻的数值），
+         * 直接拿来当文字的话，组件会永远停在那个数字上。
+         * 所以要把数字**还原成占位符**，让文本组件持续统计。
          */
-        val text = config.cpsTextTemplate.ifBlank { CPS_PLACEHOLDER }
+        val text = run {
+            val label = box.label
+            /* 把已经替换进去的数字还原成占位符；没有数字就用原文 */
+            label.replace(Regex("""(?<=\D|^)\d+(?=\D|$)"""), CPS_PLACEHOLDER)
+                .ifBlank { CPS_PLACEHOLDER }
+        }
 
         /*
          * 这一行显示哪个键位的 CPS：由槽位反查该位置绑定的键码。
@@ -489,6 +494,14 @@ object KeyToCustomConverter {
         outlineDown = config.colors.outlineDown,
         outlineOpacityUp = config.opacity.outlineUp,
         outlineOpacityDown = config.opacity.outlineDown,
+
+        /* 文字描边与键帽描边并列，转换时同样要带过去，否则转换会"吃掉"用户的外观 */
+        textOutlineEnabled = config.textOutline.enabled,
+        textOutlineWidth = config.textOutline.width,
+        textOutlineUp = config.colors.textOutlineUp,
+        textOutlineDown = config.colors.textOutlineDown,
+        textOutlineOpacityUp = config.opacity.textOutlineUp,
+        textOutlineOpacityDown = config.opacity.textOutlineDown,
 
         shadowEnabled = config.shadow.enabled,
         shadowMode = config.shadow.mode,

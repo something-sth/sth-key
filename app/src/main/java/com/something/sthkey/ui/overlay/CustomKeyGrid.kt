@@ -1,5 +1,14 @@
 package com.something.sthkey.ui.overlay
 
+
+
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.Dp
+import java.util.Calendar
+import com.something.sthkey.domain.custom.ClockText
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -43,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -308,6 +318,22 @@ fun CustomKeyCanvas(
      */
     fpsSeed: Long = 0L,
     slotIdOf: (Int) -> String? = { null },
+    /**
+     * 时间占位符 `(HH)` / `(mm)` / `(ss)` 的**预览**时刻（毫秒）。
+     *
+     * ============================================================
+     * ⚠️ 预览必须传固定值，和 `(fps)` 预览固定 120 是同一个思路
+     * ============================================================
+     * 预览（配置卡片缩略图、编辑器画布）里时间**不该动** ——
+     * 秒针每秒跳一下会让预览不停地重排，看着也晃眼。
+     *
+     * 传 `null` = **实时**（悬浮窗用），会按秒刷新；
+     * 传具体值 = **固定**，不启动计时器。
+     *
+     * ⚠️ 预览固定成 `12:34:56`（见 [CLOCK_PREVIEW_MILLIS]）——
+     * 三个数字各不相同，用户一眼能看出哪个占位符对应哪个位置。
+     */
+    clockPreviewMillis: Long? = null,
     /** 根容器尺寸（基础坐标）；默认 = 包围盒。传定位区尺寸就是整个定位区 */
     baseWidth: Float = CustomLayout.bounds(settings.components).width,
     baseHeight: Float = CustomLayout.bounds(settings.components).height,
@@ -420,6 +446,24 @@ fun CustomKeyCanvas(
     touchCpsOf: (String) -> Int = { 0 },
 ) {
     /*
+     * ============================================================
+     * 时间占位符 `(HH)` / `(mm)` / `(ss)` 的驱动（2026-12-12）
+     * ============================================================
+     * ⚠️ **只在配置里真的出现时间占位符时才起计时器**。
+     *
+     * 否则每个悬浮窗都会每秒重组一次 —— 虽然单次开销不大，
+     * 但"没有时间的配置也在跳"是纯浪费（尤其多开悬浮窗 + Live2D 时）。
+     *
+     * 判断依据是组件的文字（`primaryTextOf`），与渲染层用的是**同一份文字**。
+     *
+     * ⚠️ 预览传了 [clockPreviewMillis] 时**用固定值、不起计时器** ——
+     * 与 `(fps)` 预览固定 120 完全同一个思路。
+     */
+    val clockMillis = clockPreviewMillis ?: rememberClockMillis(
+        enabled = settings.components.any { ClockText.hasPlaceholder(CustomLayout.primaryTextOf(it)) },
+    )
+
+    /*
      * 整体不透明度。
      *
      * ============================================================
@@ -448,13 +492,30 @@ fun CustomKeyCanvas(
     }
 
     if (!fitToContainer) {
+        /*
+         * ⚠️⚠️ **尺寸必须夹住**（2026-12-12 崩溃修复）
+         * ============================================================
+         * 崩溃栈：`IllegalArgumentException: Can't represent a width of 32767
+         * and height of 32767 in Constraints`。
+         *
+         * `32767` 是 Compose `Constraints` 的硬上限（`Short.MAX_VALUE`）。
+         * 之前这里直接 `size((baseWidth * scale).dp, …)`，没有任何校验 ——
+         * 而 `scale = fitScale * zoom`，两者**各自**被夹到 `MAX_ZOOM = 6f`，
+         * **乘积最大 36 倍**。内容包围盒稍大一点（组件多、或坐标摆得开），
+         * `baseWidth × 36` 就突破 32767，于是崩溃。
+         *
+         * ⚠️ 夹的是**最终的 dp 值**，不是 scale：上限取决于画布的绝对尺寸
+         * （`baseWidth` 本身多大），光夹倍率没有意义。
+         */
+        val safeW = clampedCanvasSide(baseWidth * scale)
+        val safeH = clampedCanvasSide(baseHeight * scale)
         CanvasMeasurement.recordExact(
-            widthPx = baseWidth * scale * LocalDensity.current.density,
-            heightPx = baseHeight * scale * LocalDensity.current.density,
+            widthPx = safeW * LocalDensity.current.density,
+            heightPx = safeH * LocalDensity.current.density,
         )
         Box(
             modifier = modifier
-                .size((baseWidth * scale).dp, (baseHeight * scale).dp)
+                .size(safeW.dp, safeH.dp)
                 .then(alphaLayer),
         ) {
             CustomKeyCanvasContent(
@@ -464,6 +525,7 @@ fun CustomKeyCanvas(
                 cpsBySlot,
                 fps,
                 fpsSeed,
+                clockMillis,
                 slotIdOf,
                 sticks,
                 mouseMotion,
@@ -505,6 +567,7 @@ fun CustomKeyCanvas(
                 cpsBySlot,
                 fps,
                 fpsSeed,
+                clockMillis,
                 slotIdOf,
                 sticks,
                 mouseMotion,
@@ -526,6 +589,8 @@ private fun CustomKeyCanvasContent(
     cpsBySlot: Map<String, Int>,
     fps: Double?,
     fpsSeed: Long,
+    /** 时间占位符 `(HH)` / `(mm)` / `(ss)` 用的当前时刻（毫秒） */
+    clockMillis: Long,
     slotIdOf: (Int) -> String?,
     sticks: StickState,
     mouseMotion: MouseMotion?,
@@ -538,7 +603,34 @@ private fun CustomKeyCanvasContent(
     /** 媒体组件是否静态预览（见 [CustomKeyCanvas] 的同名参数） */
     staticMedia: Boolean = false,
 ) {
+    /*
+     * ============================================================
+     * ⚠️ **顺序遍历：字段靠前 = 图层高**（2026-12-13 图层功能）
+     * ============================================================
+     * Compose 的 `Box` 是**后添加的绘制在上层** —— 所以
+     * **索引最大的那个最后画、盖在最上面**。
+     *
+     * 反过来看就是：
+     * - **字段索引 0（最靠前）→ 最先画 → 图层最低**
+     * - **字段末尾 → 最后画 → 图层最高**
+     *
+     * ⚠️ 这个顺序**不改**（用户要求"配置字段不动"）。
+     * 图层面板显示时用 `asReversed()` 把它翻成"上高下低"的直觉顺序，
+     * 见 `LayerPanel` 的说明。
+     *
+     * ⚠️ 隐藏的组件直接跳过：画布上不画，悬浮窗自然也看不到。
+     */
     settings.components.forEach { component ->
+        /*
+         * ⚠️⚠️ **隐藏的组件直接跳过**（图层功能）。
+         *
+         * 画布（编辑器）与悬浮窗走的是**同一个** [CustomKeyCanvas]，
+         * 所以在这里跳过，两边就一起生效了 —— 不需要各自判断。
+         *
+         * ⚠️ 窗口尺寸那边由 `CustomLayout.bounds()` 单独排除，
+         * 两者必须一致，否则会出现"画布上看得见、窗口却按隐藏算"的错位。
+         */
+        if (component.hidden) return@forEach
         /*
          * ⚠️ 摇杆**走另一条渲染路径**（[JoystickSlot]）。
          *
@@ -599,6 +691,7 @@ private fun CustomKeyCanvasContent(
             cpsBySlot = cpsBySlot,
             fps = fps,
             fpsSeed = fpsSeed,
+            clockMillis = clockMillis,
             slotIdOf = slotIdOf,
             touchCpsOf = touchCpsOf,
             overallTextScalePercent = overallTextScalePercent,
@@ -707,9 +800,9 @@ data class TouchInputState(
  * 画一个摇杆组件。
  *
  * ============================================================
- * ⚠️ 渲染完全复用 [JoystickSlot]（「标准」样式 gamepad2 那个）
+ * ⚠️ 渲染完全复用 [JoystickSlot]（「标准」样式（手柄）那个）
  * ============================================================
- * 用户的原话是"配置项要与'标准'样式（gamepad2）相同" —— 既然配置项相同，
+ * 用户的原话是"配置项要与'标准'样式（手柄）相同" —— 既然配置项相同，
  * **渲染也必须同一份实现**。各写一遍的话，改了一边忘了另一边，
  * 同一个摇杆在两个样式下就会长得不一样（而那种差异很难说清谁才是对的）。
  *
@@ -882,7 +975,7 @@ private fun JoystickComponentView(
          * 画布上的摇杆还在原处，悬浮窗也一样"。因为**参考线框是编辑器
          * 单独画的**（按组件的 x/y），而摇杆是这里画的 —— 一个动了、一个没动。
          *
-         * ⚠️ 与 [com.something.sthkey.ui.overlay.gamepad.Gamepad2Content] 里
+         * ⚠️ 与 [com.something.sthkey.ui.overlay.gamepad.GamepadContent] 里
          * 那个调用**逐字相同**（`left = centerX - width / 2`），
          * 因为两边渲染的是同一个组件、必须落在同一个位置。
          *
@@ -1138,6 +1231,8 @@ private fun CustomComponentView(
     cpsBySlot: Map<String, Int>,
     fps: Double?,
     fpsSeed: Long,
+    /** 时间占位符 `(HH)` / `(mm)` / `(ss)` 用的当前时刻（毫秒） */
+    clockMillis: Long,
     slotIdOf: (Int) -> String?,
     /** ⚠️ 触摸区域那一路的 CPS，见 [CustomKeyCanvas] 的说明 */
     touchCpsOf: (String) -> Int,
@@ -1197,11 +1292,11 @@ private fun CustomComponentView(
         Color(CustomLayout.textColor(style, pressed))
     }
 
-    val outlineWidth = CustomLayout.outlineWidth(style)
     /*
-     * 描边颜色也分按下与未按下，与底色/文字同一个处理：
-     * 渐变模式跟着插值，其余模式直接切换。
+     * ⚠️ 乘 `scale`：`CustomLayout.outlineWidth` 返回**基础坐标单位**，
+     * 与组件宽高同一体系（见 `shadowSpan` 那段说明）。
      */
+    val outlineWidth = CustomLayout.outlineWidth(style) * scale
     val outlineColor = if (mode == AnimationMode.FADE) {
         blendColor(
             from = CustomLayout.outlineColor(style, pressed = false),
@@ -1224,6 +1319,27 @@ private fun CustomComponentView(
         CustomLayout.shadowColor(style, pressed)
     }
     val shadowColor = Color(shadowArgb)
+
+    /*
+     * ============================================================
+     * 文字描边（2026-12-12）
+     * ============================================================
+     * 与上面的"键帽描边"（`outlineWidth` + `Modifier.border`）是**两件事**。
+     * 宽度为 0 或颜色全透明时不画（不启用就不花钱）。
+     * 颜色同样跟着按下状态走，与文字/阴影一个规则。
+     */
+    /* ⚠️ 同样乘 `scale`（基础坐标单位），理由见 `outlineWidth` */
+    val textOutlineWidth = CustomLayout.textOutlineWidth(style) * scale
+    val textOutlineArgb = if (mode == AnimationMode.FADE) {
+        blendArgb(
+            from = CustomLayout.textOutlineColor(style, pressed = false),
+            to = CustomLayout.textOutlineColor(style, pressed = true),
+            fraction = progress,
+        )
+    } else {
+        CustomLayout.textOutlineColor(style, pressed)
+    }
+    val textOutlineColor = Color(textOutlineArgb)
 
     val radiusDp = CustomLayout.cornerRadius(style, minOf(widthDp, heightDp))
     val shape = androidx.compose.foundation.shape.RoundedCornerShape(radiusDp.dp)
@@ -1362,11 +1478,23 @@ private fun CustomComponentView(
                  * ⚠️ CPS 渲染完之后再套 FPS:两者是**独立**占位符，
                  * 同一段文字里可以同时出现 `(cps)` 和 `(fps+1000)`。
                  */
-                val text = FpsText.render(
+                val fpsRendered = FpsText.render(
                     template = CustomLayout.displayTextAt(component, cpsValues),
                     fps = fps,
                     seed = fpsSeed,
                 )
+
+        /*
+         * ============================================================
+         * 第三层：时间占位符 `(HH)` / `(mm)` / `(ss)`（2026-12-12）
+         * ============================================================
+         * ⚠️ 三层是**各自独立**的，每层只认自己的占位符、认不出的原样留下，
+         * 所以"先 CPS 还是先时间"其实不影响结果，顺序只是可读性。
+         *
+         * ⚠️ `clockMillis` 由**上层按秒驱动**（见 `CustomKeyCanvas` 里
+         * `rememberClockMillis` 的说明）—— 这里只负责替换，不管刷新。
+         */
+        val text = ClockText.render(fpsRendered, clockMillis)
 
         /*
          * CPS 那一行的额外缩放（只有按键组件有这个字段）。
@@ -1398,7 +1526,22 @@ private fun CustomComponentView(
         val textOffsetYDp = (component.textOffsetY * scale).dp
 
         if (text.isNotEmpty()) {
-            val shadowSpan = shadowSize ?: 0f
+            /*
+             * ⚠️⚠️ **必须乘 `scale`**（2026-12-13）
+             *
+             * `CustomLayout.shadowSize` 返回的是**基础坐标单位**
+             * （范围 0.5..45，见 `CustomLayout.SHADOW_SIZE_*`），
+             * 与组件宽高同一个坐标体系 —— 所以和 `widthDp` 一样要乘 `scale`。
+             *
+             * 之前直接 `shadowSize ?: 0f` 当作 dp 用，后果：
+             * | 现象 | 原因 |
+             * |---|---|
+             * | 柔光不明显 | 2 基础单位 × 缩放 0.5 = 实际只有 1dp |
+             * | **滑块拉大，柔光反而变小** | 光晕外扩量（未乘 scale）固定，
+             *     而文字盒随 `scale` 变大 ⇒ 光晕**相对占比**越来越小 |
+             * | 与键盘样式观感不一致 | 那边 `TextShadow.SIZE_*` 是**真 dp**（0.5..8），不用乘 |
+             */
+            val shadowSpan = (shadowSize ?: 0f) * scale
             /*
              * 诊断日志:阴影相关参数写进调试页。
              *
@@ -1438,6 +1581,74 @@ private fun CustomComponentView(
                  */
                 val useRealBlur = !isHard && canUseRealBlur && shadowSpan > 0f
 
+                /*
+                 * ============================================================
+                 * 位图字体的**颜色诊断日志**（2026-12-13）
+                 * ============================================================
+                 * 排"柔光始终呈白色"时加的诊断 —— 只在**真的用位图字体**时打，
+                 * 而且节流（见 [logBitmapShadowColor]），不会刷屏。
+                 *
+                 * ⚠️ 它记录的是"**实际会走哪条渲染路径**"，不是猜测值 ——
+                 * 所以调用点必须放在 [bitmapSoftGlow] 算出来**之后**。
+                 */
+
+                /*
+                 * ============================================================
+                 * ⚠️⚠️ **位图字体 + 柔光：交给 `BitmapFontText` 自己画**（2026-12-13）
+                 * ============================================================
+                 * 用户："你会不会改，你给每个组件边缘都加个圆圈啥意思。你管这叫柔光阴影"
+                 *
+                 * 之前几版都错在**同一个地方**：我画的是**几何形状**
+                 * （圆角矩形 / 径向渐变环），而柔光阴影必须是**跟着字形轮廓**的。
+                 *
+                 * ⚠️ `BitmapFontText` 本来就有这个能力（`drawShadow`）：
+                 * 它按字形贴图画 8 个方向的偏移副本、每份 alpha 减半，
+                 * 于是光晕**只出现在字形外面**，形状完全跟着文字。
+                 * 这正是矢量字体 `TextStyle.Shadow` 的效果。
+                 *
+                 * ⚠️ 那之前为什么没生效：外层阴影层把 `shadowBlurPx` 传了 0
+                 * （写的是"用了 realBlur 就不能再叠多层副本"），
+                 * 于是位图字体自己的柔光被**关掉**了，只剩外层的整层模糊 ——
+                 * 而外层那句 `DstOut` 抠洞会把颜色搞乱。
+                 *
+                 * ⚠️ 所以位图字体：
+                 * - **不进这条外层阴影层**（`bitmapSoftGlow` 分支直接跳过）；
+                 * - 由 `ComponentText` 的阴影遍把 `shadowColor` + `shadowBlurPx`
+                 *   传给 `BitmapFontText`，让它按字形画柔光。
+                 */
+                val bitmapSoftGlow = !isHard && shadowSpan > 0f &&
+                    willRenderAsBitmap(style.bitmapFontId, text.lines())
+
+                logBitmapShadowColor(
+                    component = component,
+                    bitmapFontId = style.bitmapFontId,
+                    textColor = textColor,
+                    shadowColor = shadowColor,
+                    isHard = isHard,
+                    bitmapSoftGlow = bitmapSoftGlow,
+                    useRealBlur = useRealBlur,
+                    shadowSpan = shadowSpan,
+                )
+
+                if (bitmapSoftGlow) {
+                    /*
+                     * ⚠️ 位图柔光 = **一块画在文字后面的径向渐变**。
+                     *
+                     * 逻辑回到"已经接近正确"的那一版（见 `BitmapSoftGlow` 的说明），
+                     * 只把尺寸系数调小 —— 用户："当时的问题只是太大了，仅此而已"。
+                     *
+                     * ⚠️ **不要**改成 `BitmapFontText` 的 8 层偏移副本：
+                     * 那样画出来是"一堆阴影色字符围在字符后面"，很诡异。
+                     */
+                    BitmapSoftGlow(
+                        shadowColor = shadowColor,
+                        shadowSpanDp = shadowSpan,
+                        textWidthDp = widthDp,
+                        textHeightDp = heightDp,
+                        offsetXDp = textOffsetXDp,
+                        offsetYDp = textOffsetYDp,
+                    )
+                } else {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
@@ -1483,6 +1694,7 @@ private fun CustomComponentView(
                             fontFamily = fontFamily,
                             cpsLineScalePercent = cpsLineScale,
                             bitmapFontId = style.bitmapFontId.ifBlank { null },
+                            fontId = style.fontId,
                             letterSpacingPercent = style.letterSpacing,
                             lineSpacingPercent = style.lineSpacing,
                             /*
@@ -1503,7 +1715,21 @@ private fun CustomComponentView(
                             },
                         )
 
-                        /* 第二遍：把文字轮廓从这一层里擦掉（颜色只为不透明度，不参与显示） */
+                        /*
+                         * 第二遍：把文字轮廓从这一层里擦掉。
+                         *
+                         * ⚠️ 现在这条路径**只服务矢量字体**了 —— 位图字体的柔光
+                         * 改走 [BitmapSoftGlow]（模糊实心圆角矩形），理由见上面那段。
+                         *
+                         * ⚠️ 颜色用不透明白：`DstOut` 的语义是
+                         * `dst_alpha = dst_alpha × (1 - src_alpha)`，**只看 alpha**，
+                         * 写什么颜色擦得都一样。
+                         *
+                         * ⚠️ 但它对 `Modifier.blur` **有影响**（洞的 RGB 残留的是这个颜色）——
+                         * 这正是位图字体柔光发白的根因，也因此位图独占那条路；
+                         * 矢量字体没有这个问题（它的阴影由 `TextStyle.Shadow` 画，
+                         * Skia 在内部就按正确颜色模糊了）。
+                         */
                         ComponentText(
                             text = text,
                             color = Color.White,
@@ -1512,6 +1738,7 @@ private fun CustomComponentView(
                             fontFamily = fontFamily,
                             cpsLineScalePercent = cpsLineScale,
                             bitmapFontId = style.bitmapFontId.ifBlank { null },
+                            fontId = style.fontId,
                             letterSpacingPercent = style.letterSpacing,
                             lineSpacingPercent = style.lineSpacing,
                             /*
@@ -1526,7 +1753,8 @@ private fun CustomComponentView(
                         )
                     }
                 }
-            }
+                }  /* ← else 结束：位图柔光走 [BitmapSoftGlow]，其余走这里 */
+                }
 
             Box(
                 modifier = Modifier
@@ -1549,12 +1777,61 @@ private fun CustomComponentView(
                     fontFamily = fontFamily,
                     cpsLineScalePercent = cpsLineScale,
                     bitmapFontId = style.bitmapFontId.ifBlank { null },
+                    fontId = style.fontId,
                     letterSpacingPercent = style.letterSpacing,
                     lineSpacingPercent = style.lineSpacing,
+                    /* 文字描边：与键帽描边并列的独立配置，只在正文层画 */
+                    textOutlineWidthDp = textOutlineWidth,
+                    textOutlineColor = textOutlineColor,
                 )
             }
         }
     }
+}
+
+/**
+ * **按秒更新的当前时刻**（毫秒）；[enabled] 为 `false` 时返回固定值、不起计时器。
+ *
+ * ============================================================
+ * 为什么需要它
+ * ============================================================
+ * `(HH)` / `(mm)` / `(ss)` 是**时间**占位符 —— 不重组就不会变，
+ * 秒针永远不会跳。而 Compose 只在状态变化时重组，所以必须有一个
+ * 每秒变化的状态来驱动。
+ *
+ * ============================================================
+ * ⚠️ 只在真的用到时才起计时器
+ * ============================================================
+ * 没有时间占位符的配置**不该**每秒重组 —— 多开悬浮窗 + Live2D 时，
+ * 那是纯粹的浪费。所以 [enabled] 由调用方按"配置里有没有这些占位符"算好。
+ *
+ * ⚠️ 对齐到**整秒**再刷新（`1000 - now % 1000`），而不是固定 `delay(1000)`：
+ * 后者的漂移会越积越大，显示出来的秒会比真实时间慢一点点。
+ *
+ * ⚠️ 用 `LaunchedEffect` + `withFrameNanos` 对齐：直接 `delay` 在
+ * 后台/低功耗状态下精度很差。
+ */
+@Composable
+private fun rememberClockMillis(enabled: Boolean): Long {
+    if (!enabled) {
+        /*
+         * ⚠️ 没有时间占位符时返回一个**固定**值，而不是 `System.currentTimeMillis()` ——
+         * 后者每次重组都不同，会让 `ClockText.render` 的结果每次都变，
+         * 白白破坏 Compose 的跳过优化。
+         */
+        return remember { 0L }
+    }
+
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val millis = System.currentTimeMillis()
+            now = millis
+            /* 睡到下一个整秒边界（至少 1ms，避免忙等） */
+            delay((1000L - millis % 1000L).coerceAtLeast(1L))
+        }
+    }
+    return now
 }
 
 /**
@@ -1578,6 +1855,8 @@ private fun ComponentText(
     baseStyle: TextStyle,
     fontSize: androidx.compose.ui.unit.TextUnit,
     fontFamily: androidx.compose.ui.text.font.FontFamily?,
+    /** 配置里的字体 id —— 文字描边那条路要用它解析 Typeface，见 KeyGrid#KeyLabelText */
+    fontId: String? = null,
     /** CPS 那一行的额外缩放（1..200），100 = 与主文字一样大 */
     cpsLineScalePercent: Int = 100,
     /**
@@ -1596,6 +1875,20 @@ private fun ComponentText(
      */
     shadowBlurPx: Float = 0f,
     /**
+     * ⚠️⚠️ **图片字体的柔光颜色**（只有图片字体用得上）。
+     *
+     * `BitmapFontText` 的 `drawShadow` 有**两个**前置条件：
+     * ```kotlin
+     * if (shadowColor != null && shadowColor.alpha > 0f) { drawShadow(..., blurPx) }
+     * ```
+     * 只传 `shadowBlurPx` 而 `shadowColor = null` 时，**这一整段不会执行** ——
+     * 表现就是"只画了一遍实心的阴影色文字"，看起来完全没有柔光。
+     *
+     * ⚠️ 这个坑踩过：只加了 `shadowBlurPx` 参数、忘了颜色，
+     * 于是"位图柔光又回到最开始的状态"。
+     */
+    bitmapShadowColor: Color? = null,
+    /**
      * 是否把字形画成**实心剪影**（抠洞层 `DstOut` 用）。
      *
      * `DstOut` 按源的不透明度擦除，而图片字体默认按字形原色绘制 ——
@@ -1605,6 +1898,15 @@ private fun ComponentText(
     /** 字间距 / 行间距（相对字号的百分比，0 = 不动）；只对图片字体生效 */
     letterSpacingPercent: Float = 0f,
     lineSpacingPercent: Float = 0f,
+    /**
+     * **文字描边**宽度（dp）；0 = 不画。
+     *
+     * ⚠️ 矢量路径用"同文叠画"实现（Compose `TextStyle` 没有描边），
+     * 位图路径交给 `BitmapFontText` 自己画（实心剪影 8 方向偏移）——
+     * 两条路径都只在这里接一次，不会双描边。
+     */
+    textOutlineWidthDp: Float = 0f,
+    textOutlineColor: Color = Color.Transparent,
     modifier: Modifier = Modifier,
 ) {
     /*
@@ -1662,6 +1964,10 @@ private fun ComponentText(
                  *
                  * 但**柔光半径要传**（见参数说明）。
                  */
+                /*
+                 * ⚠️⚠️ **颜色必须传**，否则 `drawShadow` 整个不执行（见参数说明）。
+                 */
+                shadowColor = bitmapShadowColor,
                 shadowBlurPx = shadowBlurPx,
                 asSolidMask = asSolidMask,
                 extraAdvance = safeLetterSpacing(lineStyle),
@@ -1685,6 +1991,9 @@ private fun ComponentText(
                 },
                 letterSpacingPercent = letterSpacingPercent,
                 lineSpacingPercent = lineSpacingPercent,
+                /* 文字描边：位图路径自己画；抠洞层不画（会把描边一起擦掉） */
+                outlineWidthPx = with(LocalDensity.current) { textOutlineWidthDp.dp.toPx() },
+                outlineColor = if (asSolidMask) null else textOutlineColor,
                 modifier = modifier,
             )
             return
@@ -1693,12 +2002,14 @@ private fun ComponentText(
 
     // 单行且不需要缩放：不必包 Column，少一层布局
     if (lines.size <= 1 && cpsLineScalePercent == 100) {
-        Text(
+        OutlinedComponentLine(
             text = lines.firstOrNull().orEmpty(),
             color = color,
-            textAlign = TextAlign.Center,
+            textOutlineWidthDp = textOutlineWidthDp,
+            textOutlineColor = textOutlineColor,
             style = baseStyle,
-            fontFamily = fontFamily,
+            /* 矢量分支：用配置里的字体（不是默认字体） */
+            fontId = fontId,
             modifier = modifier,
         )
         return
@@ -1748,10 +2059,11 @@ private fun ComponentText(
     ) {
         lines.forEach { line ->
             val isCpsLine = CustomLayout.hasCpsPlaceholder(line)
-            Text(
+            OutlinedComponentLine(
                 text = line,
                 color = color,
-                textAlign = TextAlign.Center,
+                textOutlineWidthDp = textOutlineWidthDp,
+                textOutlineColor = textOutlineColor,
                 style = if (isCpsLine) {
                     // 行高也要跟着这一行自己的字号走，否则小字那行会多出空白
                     lineStyle.copy(
@@ -1761,12 +2073,77 @@ private fun ComponentText(
                 } else {
                     lineStyle
                 },
-                fontFamily = fontFamily,
-                maxLines = 1,
+                fontId = fontId,
             )
         }
     }
 }
+
+/**
+ * 带**文字描边**的一行矢量文字（自定义 Key 路径）。
+ *
+ * ============================================================
+ * 与 KeyGrid 里的 `OutlinedVectorText` 走**同一个**实现（[OutlinedNativeText]）
+ * ============================================================
+ * 早先是"圆周 8 个方向各偏移一份同色文字"，用户拉大宽度后：
+ *
+ * > 描边宽度一拉大，你叠的文字就会分离出来，看着很割裂
+ *
+ * 那是原理问题（8 份实心副本的外接轮廓必然有断口、锯齿），
+ * 现在统一交给 `StaticLayout + Paint.Style.STROKE` 的原生矢量描边。
+ *
+ * ⚠️ 两处共用同一个组件之后，**不会再出现"两个样式描边观感不同"**。
+ */
+@Composable
+private fun OutlinedComponentLine(
+    text: String,
+    color: Color,
+    textOutlineWidthDp: Float,
+    textOutlineColor: Color,
+    style: TextStyle,
+    fontId: String?,
+    /** ⚠️ 图片字体柔光用的颜色 + 半径，见 `ComponentText` 的同名参数说明 */
+    bitmapShadowColor: Color? = null,
+    shadowBlurPx: Float = 0f,
+    modifier: Modifier = Modifier,
+) {
+    if (textOutlineWidthDp <= 0f || textOutlineColor.alpha <= 0f) {
+        Text(
+            text = text,
+            color = color,
+            textAlign = TextAlign.Center,
+            style = style,
+            fontFamily = composeFontFamily(fontId ?: ""),
+            modifier = modifier,
+        )
+        return
+    }
+
+    val density = LocalDensity.current
+    val fontSize = style.fontSize
+    OutlinedNativeText(
+        text = text,
+        color = color,
+        /* 同上：只有 Sp 能转 px；Unspecified/Em 一律回落到默认字号 */
+        fontSizePx = with(density) {
+            if (fontSize.isSp) fontSize.toPx() else 14f * density.density
+        },
+        fontId = fontId,
+        letterSpacingEm = style.letterSpacing.value,
+        /*
+         * ⚠️ 只有 **Sp 单位**才能 `toPx()` —— `TextUnit.Unspecified` / `Em`
+         * 调用它直接抛 `Only Sp can convert to Px`（用户实测的崩溃）。
+         * 这里用 `isSp` 而不是"不等于 Unspecified"：Em 单位同样会崩。
+         */
+        lineHeightPx = style.lineHeight.takeIf { it.isSp }
+            ?.let { with(density) { it.toPx() } },
+        textOutlineWidthDp = textOutlineWidthDp,
+        textOutlineColor = textOutlineColor,
+        modifier = modifier,
+    )
+}
+
+/** 描边的 8 个方向（直角 1.0、对角 0.7）—— 与 KeyGrid 那边保持一致 */
 
 
 /**
@@ -1799,6 +2176,91 @@ private fun lineStyle(
 
 /** CPS 诊断日志的节流时刻（每个进程一份，够用了） */
 private var lastCpsLogAt = 0L
+
+/** 位图字体颜色诊断日志的节流时刻 */
+private var lastBitmapColorLogAt = 0L
+
+/** 位图字体颜色诊断日志的最小间隔（比 CPS 那条宽松：它只是排查用） */
+private const val BITMAP_COLOR_LOG_INTERVAL_MS = 3_000L
+
+/**
+ * **位图字体的颜色诊断日志**（2026-12-13）。
+ *
+ * ============================================================
+ * 为什么需要它
+ * ============================================================
+ * 用户报了 "位图字体 + 柔光模式，光晕始终呈白色"，而且反复修不好。
+ * 根因是**三层颜色**里有一层的 RGB 被忽略了：
+ *
+ * | 层 | 颜色来自 | 谁读它 |
+ * |---|---|---|
+ * | 配置里的文字色 | `CustomLayout.textColor(...)` | 正文层 |
+ * | 配置里的阴影色 | `CustomLayout.shadowColor(...)` | 阴影层 |
+ * | **抠洞层** | 曾写死 `Color.White` | **`Modifier.blur` 采样时会读** |
+ *
+ * 前两层光看屏幕能猜，第三层完全看不见 —— 所以把三个值一起打出来。
+ *
+ * ⚠️ 只在**真的用位图字体**时打（矢量字体没有这个坑，没必要占日志）。
+ * ⚠️ 节流：每 [BITMAP_COLOR_LOG_INTERVAL_MS] 最多一条。
+ */
+private fun logBitmapShadowColor(
+    component: CustomComponent,
+    bitmapFontId: String,
+    textColor: Color,
+    shadowColor: Color,
+    isHard: Boolean,
+    bitmapSoftGlow: Boolean,
+    useRealBlur: Boolean,
+    shadowSpan: Float,
+) {
+    /* 没用位图字体就没什么可诊断的 */
+    if (bitmapFontId.isBlank()) return
+
+    val now = System.currentTimeMillis()
+    if (now - lastBitmapColorLogAt < BITMAP_COLOR_LOG_INTERVAL_MS) return
+    lastBitmapColorLogAt = now
+
+    AppLog.i(
+        TAG,
+        "位图字体颜色 [${component.id}] " +
+            "文字=${textColor.toArgbHex()} " +
+            "阴影=${shadowColor.toArgbHex()} " +
+            "路径=${renderingPathOf(isHard, bitmapSoftGlow, useRealBlur)} " +
+            "半径=$shadowSpan",
+    )
+}
+
+/**
+ * 这一刻**实际走的是哪条阴影渲染路径**（诊断日志用）。
+ *
+ * ⚠️ 抽成函数而不是在日志字符串里写 `when`：`when` 嵌在字符串模板里
+ * 嵌套引号会很难读，而且这里的分支顺序就是**优先级**（硬阴影 > 位图柔光 >
+ * 矢量 blur > 内部副本），值得单独放一处。
+ */
+private fun renderingPathOf(
+    isHard: Boolean,
+    bitmapSoftGlow: Boolean,
+    useRealBlur: Boolean,
+): String = when {
+    isHard -> "硬阴影(偏移副本)"
+    bitmapSoftGlow -> "位图柔光(模糊矩形)"
+    useRealBlur -> "矢量柔光(realBlur)"
+    else -> "柔光(内部副本)"
+}
+
+/**
+ * 把颜色打成 `#AARRGGBB` —— 带 alpha 才能看出"是不是半透明导致的发白"。
+ *
+ * ⚠️ 分开写而不是 `Integer.toHexString(toArgb())`：后者不会补零，
+ * `0x00FF0000` 会打成 `ff0000`，看起来像不透明的红色。
+ */
+private fun Color.toArgbHex(): String {
+    val a = (alpha * 255f).toInt().coerceIn(0, 255)
+    val r = (red * 255f).toInt().coerceIn(0, 255)
+    val g = (green * 255f).toInt().coerceIn(0, 255)
+    val b = (blue * 255f).toInt().coerceIn(0, 255)
+    return "#%02X%02X%02X%02X".format(a, r, g, b)
+}
 
 /**
  * 生成**CPS 自诊断报告**（调试页直接显示，不依赖日志）。
@@ -1921,6 +2383,25 @@ private fun logCpsDiagnostic(
 private const val TAG = "CustomKey"
 
 
+/**
+ * 预览里时间占位符的**固定时刻**：`12:34:56`（2026-12-12）。
+ *
+ * ============================================================
+ * 为什么是这三个数
+ * ============================================================
+ * 三位各不相同 ⇒ 用户一眼就能看出 `(HH)` / `(mm)` / `(ss)`
+ * 分别对应文字里的哪个位置。用 `11:11:11` 那种全同的反而分不清。
+ *
+ * ⚠️ 与 `(fps)` 预览固定 120 是同一个思路：
+ * **预览静态、实际动态**。秒针在预览里跳没有意义，还拖慢重排。
+ */
+val CLOCK_PREVIEW_MILLIS: Long = Calendar.getInstance().apply {
+    /* ⚠️ 日期随便给一个，只要时分秒是 12:34:56 就行 */
+    set(2000, Calendar.JANUARY, 1, 12, 34, 56)
+    set(Calendar.MILLISECOND, 0)
+}.timeInMillis
+
+
 /** CPS 诊断日志的最小间隔 */
 private const val CPS_LOG_INTERVAL_MS = 1_000L
 
@@ -1941,3 +2422,32 @@ private const val CPS_LOG_INTERVAL_MS = 1_000L
  * 一个糊一个锐，用户会以为是 bug。
  */
 private const val CUSTOM_REAL_BLUR_RATIO = 0.5f
+/**
+ * 画布一边的 dp 值，**夹到 Compose 能表示的范围**内。
+ *
+ * ============================================================
+ * ⚠️⚠️ 这个夹子是崩溃防护，不是美观调整
+ * ============================================================
+ * Compose 的 `Constraints` 用 `Short` 存尺寸，上限是 **32767**。
+ * 超过就抛：
+ * ```
+ * IllegalArgumentException: Can't represent a width of 32767 and height of 32767 in Constraints
+ * ```
+ *
+ * 幂等放大时 `scale = fitScale × zoom`，两者各自最大 6 倍、**乘积 36 倍**，
+ * 内容包围盒一大就必然突破。
+ *
+ * ⚠️ 取 `COMPOSE_MAX_SIDE_DP` 而不是 32767：那个上限是**像素**，
+ * 而这里算的是 dp —— 高密度屏（density 3+）下
+ * 10000dp × 3 = 30000px 就已逼近上限。留足余量。
+ *
+ * ⚠️ 非有限值（NaN / Infinity）也要挡：`size(NaN.dp)` 同样会崩。
+ */
+private fun clampedCanvasSide(dp: Float): Float {
+    if (!dp.isFinite()) return 0f
+    return dp.coerceIn(0f, COMPOSE_MAX_SIDE_DP)
+}
+
+/** 画布单边的保守上限（dp）。见 [clampedCanvasSide] 的推导 */
+private const val COMPOSE_MAX_SIDE_DP = 8_000f
+/* 位图柔光的实现已收进 `BitmapSoftGlow.kt`（键盘/手柄/触屏/自定义 Key 共用）。 */

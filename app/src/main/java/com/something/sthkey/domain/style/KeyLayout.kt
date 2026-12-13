@@ -1,5 +1,6 @@
 package com.something.sthkey.domain.style
 
+import com.something.sthkey.domain.custom.CustomLayout
 import com.something.sthkey.domain.config.CPS_PLACEHOLDER
 import com.something.sthkey.domain.config.CPS_PLACEHOLDER_MODE1
 import com.something.sthkey.domain.config.KeyStrokesConfig
@@ -91,10 +92,10 @@ object KeyLayout {
          * ============================================================
          * ⚠️ 它取代的是 W / A / S / D 四个位置
          * ============================================================
-         * gamepad2 的布局**就是键盘样式**:同样的行结构、同样的鼠标键与
+         * 手柄样式的布局**就是键盘样式**:同样的行结构、同样的鼠标键与
          * 空格、同样的字号描边 CPS —— 唯一区别是 WASD 那块换成左摇杆。
          *
-         * 所以这里让 [KeyLayout.keys] 在 gamepad2 下**吐一个摇杆槽位**
+         * 所以这里让 [KeyLayout.keys] 在 手柄下**吐一个摇杆槽位**
          * 代替那四个键，而不是让渲染层自己去算位置。
          *
          * 好处是**下面所有行的位置自动正确** —— 鼠标键、空格、Shift 的
@@ -138,7 +139,7 @@ object KeyLayout {
      * ⚠️ 判据是 **styleId**，不是"有没有手柄在连" ——
      * 它是配置的属性，建配置时就定了，之后不会变。
      *
-     * 放这里而不是让 UI 层各处写 `if (styleId == GAMEPAD2)`：
+     * 放这里而不是让 UI 层各处写 `if (styleId == GAMEPAD)`：
      * 那个判断在三个地方要用（布局、渲染、键位映射），
      * 散着写迟早有一处漏掉。
      *
@@ -156,7 +157,7 @@ object KeyLayout {
      * 不表示"读手柄的轴"。
      */
     fun usesJoystickLayout(config: KeyStrokesConfig): Boolean =
-        config.styleId == StyleId.GAMEPAD2 || config.styleId == StyleId.TOUCHING
+        config.styleId == StyleId.GAMEPAD || config.styleId == StyleId.TOUCHING
 
     /*
      * ============================================================
@@ -765,7 +766,7 @@ object KeyLayout {
          * ⚠️ 触屏的 Space 走 `SPACE` 槽位（见 `touchingKeyMappings`），
          * A 键行对它**没有任何意义**；手柄才是拿 A 当空格位的那个。
          */
-        val usesAButton = config.styleId == StyleId.GAMEPAD2
+        val usesAButton = config.styleId == StyleId.GAMEPAD
 
         /* 行:A（独占一行，横跨两列）—— ⚠️ 手柄专属 */
         if (usesAButton && config.showAButton) {
@@ -897,11 +898,11 @@ object KeyLayout {
         /* WASD 行（键盘样式；三键两缝） */
         val threeKeyRow = 3f * KEY_SIZE + 2f * gap
 
-        /* 鼠标键行（两键一缝）—— gamepad2 的 LT/RT 与摇杆都用这一列 */
+        /* 鼠标键行（两键一缝）—— 手柄样式的 LT/RT 与摇杆都用这一列 */
         val mouseRow = 2f * MOUSE_KEY_WIDTH + gap
 
         /*
-         * ⚠️ gamepad2 的摇杆行也可能变宽，但它的上限已经被
+         * ⚠️ 手柄样式的摇杆行也可能变宽，但它的上限已经被
          * `stickMaxScale` 夹到"两个摇杆相切"，而那个上限正好在
          * 鼠标键行之内 —— 所以取这两行的最大值就够。
          */
@@ -935,9 +936,9 @@ object KeyLayout {
 
         fun codesOf(id: String): List<Int> = mappingOf(id)?.inputKeyCodes.orEmpty()
 
-        /** 该位置的 CPS（未开启时为 0） */
-        fun cpsOf(id: String): Int =
-            if (config.mouseCpsEnabled) cpsBySlot[id] ?: 0 else 0
+        /** 该位置的 CPS 数值（要不要显示由文字里有没有占位符决定） */
+        fun cpsOf(id: String): Int = cpsBySlot[id] ?: 0
+
 
         val boxes = mutableListOf<KeyBox>()
 
@@ -1241,30 +1242,18 @@ object KeyLayout {
         /* ---------- 行:鼠标左右键 ---------- */
         if (config.showMouseButtons) {
             /*
-             * 模式 3：把 CPS 显示在键**内部**，因此键要加高以容纳两行文字。
+             * ⚠️ **文字里有换行 → 键要加高**（2026-12-12）
+             *
+             * 以前是按 `mouseCpsMode == 3` 判断（"CPS 在键内第二行"）；
+             * 现在 CPS 由文字里的占位符决定，所以判据换成**文字里有没有换行**：
+             * `LMB\nCPS: (cps)` 是两行，`LMB(cps2)` 是一行。
              *
              * ⚠️ 高度必须在**建行之前**定好 —— 行的推进量取的是
              * `row.maxOf { it.height }`。
              */
-            if (config.mouseCpsEnabled && config.mouseCpsMode == 3) {
+            if (labelOf(Id.LMB).hasLineBreak()) {
                 mouseHeight = MOUSE_KEY_HEIGHT_CPS3 * heightScale
             }
-
-            /*
-             * ⚠️ 主文字/副文字的 CPS 套用**不在这里** ——
-             * 统一挪到 `keys()` 最后那一步 `applyCpsLabels`。
-             *
-             * 原因见那个函数的说明:写在这里的话（a）"显示鼠标键"一关
-             * CPS 也跟着消失，（b）gamepad2 走另一个布局函数、
-             * 完全没有 CPS。
-             *
-             * 这里只负责"键要画多高"（模式 3 要装两行文字）。
-             *
-             * ⚠️ 模式 2（独立 CPS 组件）**已经删掉** —— 用户原话:
-             * "干脆在 gamepad2 这里把 cps 模式 2 删掉吧……就留模式 1 和 3"。
-             * 两个布局都删了:只删一边会让模式 2 在两种样式下表现不同。
-             * 内部编号保持不变（`mouseCpsMode` 是持久化字段）。
-             */
             tailRows += listOf(
                 KeyBox(
                     slotId = Id.LMB,
@@ -1368,7 +1357,7 @@ object KeyLayout {
          * ============================================================
          * ⚠️ 这里踩过一个坑:第一版把 CPS 的处理写在"鼠标键那一块"的
          * `if (config.showMouseButtons)` 里面 —— 那是**键盘样式**的代码路径。
-         * 而 gamepad2 的布局在 [joystickLayoutBoxes] 里，于是:
+         * 而 手柄样式的布局在 [joystickLayoutBoxes] 里，于是:
          *
          * - `独立槽位=[无]`（模式 2 该有的 CPS 行根本没生成）；
          * - 关掉"显示鼠标键"时 CPS 也一起消失。
@@ -1391,7 +1380,7 @@ object KeyLayout {
      * | 症状 | 原因 |
      * |---|---|
      * | 关掉"显示鼠标键" → CPS 也没了 | CPS 的处理在那个 `if` 里面 |
-     * | gamepad2 开了 CPS 完全没反应 | 它的布局走另一个函数，没有这段代码 |
+     * | 手柄开了 CPS 完全没反应 | 它的布局走另一个函数，没有这段代码 |
      *
      * ⚠️ 现在它与布局**解耦**:谁生成的 `boxes` 都要过这一步。
      *
@@ -1409,11 +1398,14 @@ object KeyLayout {
         config: KeyStrokesConfig,
         cpsBySlot: Map<String, Int>,
     ): List<KeyBox> {
-        if (!config.mouseCpsEnabled) return boxes
+        /*
+         * ⚠️ 不再有 `if (!config.mouseCpsEnabled) return boxes`（2026-12-12）：
+         * 那个字段已删除。要不要显示 CPS **完全由文字里有没有占位符决定** ——
+         * 下面每个 box 各自判断，没写占位符的自然原样返回。
+         */
 
-        /** 该位置的 CPS 数值（没开就按 0） */
+        /** 该位置的 CPS 数值（不再按开关清零：开关已经不存在了） */
         fun cpsOf(slotId: String): Int = cpsBySlot[slotId] ?: 0
-
         /*
          * ============================================================
          * ⚠️⚠️ CPS **只对 LT / RT 生效**，用**白名单**，不是"有没有计数"
@@ -1441,52 +1433,60 @@ object KeyLayout {
          * | 「标准」手柄 | `LMB` / `RMB` —— 它们在这套键位下**就是 LT / RT** |
          *
          * ⚠️ 手柄样式的槽位 id 仍复用键盘的 `LMB` / `RMB`（位置语义），
-         * 只是显示文字换成了 `LT` / `RT`（见 `gamepad2KeyMappings`）——
+         * 只是显示文字换成了 `LT` / `RT`（见 `gamepadKeyMappings`）——
          * 所以这里**不需要**按样式分支，一套白名单两边都对。
          *
          * ⚠️ 自定义 Key 样式不走这里（它有自己的 `CustomKeyGrid`），
          * 所以那边"任意组件显示 CPS"的能力不受影响。
          */
+        /*
+         * ⚠️ 白名单：只有鼠标键 / 扳机会显示 CPS。
+         * 历史 bug：曾对所有键套用，导致 W/A/S/D 上冒出数字。
+         */
         val cpsSlots = setOf(Id.LMB, Id.RMB)
 
         return boxes.map { box ->
-            /*
-             * 不在白名单里的槽位（W/A/S/D、空格、A 键、肩键…）**一律不动**。
-             *
-             * ⚠️ 用 `return@map box` 而不是在 `when` 里加分支 ——
-             * 后者要为每种模式各写一遍，漏一个就漏一种模式。
-             */
             if (box.slotId !in cpsSlots) return@map box
 
-            when {
-                /*
-                 * 模式 2 的独立 CPS 行:文字**由这里填**。
-                 *
-                 * ⚠️ `static` 的槽位就是"只显示数字、不参与按键点亮"，
-                 * 数值来自实时的 `cpsBySlot` —— 布局函数拿不到它，
-                 * 所以文字必须在这一步生成（在布局里写死的话永远是 0）。
-                 */
-                box.static -> box.copy(
-                    label = formatCpsTemplate(config.cpsTextTemplate, cpsOf(box.slotId)),
-                )
+            val cps = cpsOf(box.slotId)
 
-                /* 模式 3:主文字 + 键内第二行的副文字 */
-                config.mouseCpsMode == 3 -> box.copy(
-                    subLabel = formatCpsTemplate(config.cpsTextTemplate, cpsOf(box.slotId)),
-                )
-
-                /* 模式 1:CPS 接在主文字后面（为 0 时整段不显示） */
-                config.mouseCpsMode == 1 -> box.copy(
-                    label = box.label + formatCpsTemplate(
-                        template = config.cpsTextTemplateMode1,
-                        cps = cpsOf(box.slotId),
-                        placeholder = CPS_PLACEHOLDER_MODE1,
-                        hideWhenZero = true,
-                    ),
-                )
-
-                else -> box
+            /*
+             * ⚠️ 模式 1 那种"独立 CPS 行"（`box.static`）：
+             * 布局生成时文字是空的，这里按占位符填。
+             * 现在只有 `(cps)` 一种写法可用（`(cps2)` 自带空格的语义
+             * 在这里没有意义 —— 那本来就是给"接在主文字后面"用的）。
+             */
+            if (box.static) {
+                return@map box.copy(label = formatCpsTemplate(box.label, cps))
             }
+
+            /*
+             * ============================================================
+             * ⚠️⚠️ 用 [CustomLayout.renderCpsText]，**不要用 `formatCpsTemplate`**
+             * ============================================================
+             * 这里踩过两次同一个坑：
+             *
+             * `formatCpsTemplate(..., hideWhenZero = true)` 在 `cps <= 0` 时
+             * **直接返回空字符串**（那是给"整个模板只有占位符"的场景设计的）。
+             * 拿它处理**整段键面文字**，`LMB` 这种文字就会被整段抹掉 ——
+             * 用户看到的是"LMB / RMB / LT / RT 的字符全消失"。
+             *
+             * 自定义 Key 那边早就解决过同样的问题，做法是
+             * [CustomLayout.renderCpsText]：
+             * - **先扫描**占位符位置（`cpsPlaceholders`），一个都没有就 `trim()` 原样返回；
+             * - **从右往左**替换，下标不会错位；
+             * - 扫描时**优先认 `(cps2)`**（它是 `(cps)` 的超集，不先认会被截成 `"2"`）；
+             * - `(cps2)` 为 0 时只把**它自己**换成空（周围文字保留）。
+             *
+             * 这正是 `CustomLayout.renderCpsTextAt` 注释里写的
+             * "两种占位符是二选一分派，不是两个都跑一遍"。
+             *
+             * ⚠️ 键面文字与自定义 Key 用**同一个函数**，两边行为天然一致。
+             */
+            val newLabel = CustomLayout.renderCpsText(box.label, cps)
+
+            /* label 没变就原样返回，避免无谓的 copy（影响 Compose 稳定性） */
+            if (newLabel == box.label) box else box.copy(label = newLabel)
         }
     }
 
@@ -1505,3 +1505,13 @@ object KeyLayout {
     }
 }
 
+
+/**
+ * 这段文字**会不会显示成多行**。
+ *
+ * ⚠️ 同时认两种写法（理由见 `KeyGrid` 里还原转义那段）：
+ * - 真换行符 `\n`
+ * - 转义写法 `\\n`（键位文字输入框是单行的，存的就是这两个字符）
+ */
+internal fun String.hasLineBreak(): Boolean =
+    contains('\n') || contains("\\n")

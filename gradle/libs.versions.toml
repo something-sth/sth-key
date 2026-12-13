@@ -8,7 +8,18 @@ espressoCore = "3.5.1"
 lifecycle = "2.6.1"
 activityCompose = "1.13.0"
 navigation = "2.7.7"
-composeBom = "2026.08.00"
+composeBom = "2026.09.00"
+# 图层拖动排序：成熟库，替代手写拖拽（见 LayerPanel）
+reorderable = "3.1.0"
+# material3 显式覆盖 BOM 里的版本（与 SukiSU 一致）
+#
+# ⚠️ 为什么必须显式写：`LargeFlexibleTopAppBar`（顶栏大标题滚动收缩）在
+# material3 1.4.0（compose-bom 2026.08.00 自带）里仍是 `internal`，
+# 到 **1.5.0-alpha28** 才是 public。
+# SukiSU 用的就是这个组合：compose-bom 2026.09.00 + material3 1.5.0-alpha28。
+#
+# ⚠️ 这是 alpha 版本，升级后必须回归验证：开关 / 滑块 / 对话框 / 底栏。
+material3 = "1.5.0-alpha28"
 shizuku = "13.1.5"
 materialColorUtilities = "4.0.5"
 # 动态取色（种子色 → 整套 Material 3 配色），与 SukiSU 用的是同一个库、同一个版本。
@@ -17,6 +28,7 @@ materialColorUtilities = "4.0.5"
 materialKolor = "5.0.1"
 
 [libraries]
+reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
 libadb = { group = "com.github.MuntashirAkon", name = "libadb-android", version = "3.1.1" }
 hiddenapi-bypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version = "6.1" }
 sun-security = { group = "com.github.MuntashirAkon", name = "sun-security-android", version = "1.1" }
@@ -34,7 +46,7 @@ androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-toolin
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
-androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
 
 # --- Lifecycle / Navigation ---

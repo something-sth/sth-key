@@ -131,7 +131,7 @@ fun AdbActivationScreen(
 
     ScrollableScreen(
         title = "激活 ADB",
-        subtitle = "通过无线调试或 5555 端口启动 Shell",
+        subtitle = "无线调试或 5555 端口",
         onBack = onBack,
         modifier = modifier,
     ) {

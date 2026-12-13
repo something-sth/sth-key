@@ -309,12 +309,11 @@ fun ColorPickerDialog(
                 }
 
                 Text(
+                    /* 精简：只留"这是同一个值"这条关键信息 */
                     text = if (alphaEditable) {
-                        "A 与下方「不透明度」分区是**同一个值**，点「保存」才生效；" +
-                            "预览已按它合成。"
+                        "A 与「不透明度」是同一个值，保存才生效"
                     } else {
-                        "不透明度在「不透明度」分区单独调整（当前 $alphaPercent%），" +
-                            "这里的预览已经按它合成。"
+                        "不透明度在「不透明度」分区调整（当前 $alphaPercent%）"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

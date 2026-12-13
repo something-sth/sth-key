@@ -229,7 +229,7 @@ fun DebugScreen(
          * ⚠️ 副标题原来写的是「采集模式切换与运行日志」——
          * 采集模式已经搬到 `CaptureModeScreen`，再这么写就是**指错地方**。
          */
-        subtitle = "能力检测与运行日志",
+        subtitle = "能力检测与日志",
         onBack = onBack,
         modifier = modifier,
         actions = {
@@ -285,6 +285,8 @@ fun DebugScreen(
                         } else {
                             "不可用 · ${viewModel.capabilities.rootDetail}"
                         },
+                        /* 状态事实 —— 关掉「显示设置项说明」也要显示 */
+                        essential = true,
                     )
 
                     CardDivider()
@@ -297,6 +299,8 @@ fun DebugScreen(
                         } else {
                             "未授权（点击下方按钮申请）"
                         },
+                        /* 状态事实 */
+                        essential = true,
                     )
                 }
 
@@ -439,6 +443,8 @@ fun DebugScreen(
                     } else {
                         "未运行（可在主页打开某个配置的开关）"
                     },
+                    /* 运行时状态 —— 关掉「显示设置项说明」也要显示 */
+                    essential = true,
                 )
 
                 CardDivider()
@@ -451,6 +457,8 @@ fun DebugScreen(
                     } else {
                         windows.joinToString(separator = "\n")
                     },
+                    /* 运行时状态 */
+                    essential = true,
                 )
 
                 CardDivider()
@@ -472,6 +480,8 @@ fun DebugScreen(
                             append(" · ⚠ 不一致（窗口没建起来，看日志里的「添加悬浮窗失败」）")
                         }
                     },
+                    /* 一致性结论 = 诊断信息 */
+                    essential = true,
                 )
 
                 CardDivider()
@@ -487,7 +497,7 @@ fun DebugScreen(
                 SettingItem(
                     title = "悬浮窗边界数据",
                     leadingIcon = Icons.Rounded.Straighten,
-                    subtitle = "复制显示器与窗口的位置信息。",
+                    subtitle = "复制位置信息",
                     trailing = {
                         OutlinedButton(
                             onClick = {
@@ -611,7 +621,7 @@ fun DebugScreen(
                 SettingItem(
                     title = "全部关闭",
                     leadingIcon = Icons.Rounded.Close,
-                    subtitle = "一次关掉所有悬浮窗。",
+                    subtitle = "关闭所有悬浮窗",
                     trailing = {
                         OutlinedButton(
                             onClick = { viewModel.clearAllOverlays() },
@@ -733,6 +743,8 @@ fun DebugScreen(
                     title = "采集状态",
                     leadingIcon = Icons.Rounded.Sensors,
                     subtitle = touchState.status,
+                    /* 采集状态 = 运行时事实 */
+                    essential = true,
                 )
 
                 if (touchState.device.isNotEmpty()) {
@@ -741,6 +753,8 @@ fun DebugScreen(
                         title = "认到的设备",
                         leadingIcon = Icons.Rounded.Devices,
                         subtitle = touchState.device,
+                        /* 设备名 = 运行时事实 */
+                        essential = true,
                     )
                 }
 
@@ -750,6 +764,8 @@ fun DebugScreen(
                         title = "启动失败",
                         leadingIcon = Icons.Rounded.ErrorOutline,
                         subtitle = error,
+                        /* 错误原因 = 诊断信息 */
+                        essential = true,
                     )
                 }
 
@@ -766,6 +782,8 @@ fun DebugScreen(
                                 "x=%.3f  y=%.3f".format(p.x, p.y)
                         }
                     },
+                    /* 实时触点坐标 = 运行时事实 */
+                    essential = true,
                 )
 
                 CardDivider()

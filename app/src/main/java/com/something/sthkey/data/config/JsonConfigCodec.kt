@@ -5,7 +5,11 @@ import com.something.sthkey.domain.config.ANIMATION_DURATION_MIN
 import com.something.sthkey.domain.config.AnimationMode
 import com.something.sthkey.domain.config.ColorSet
 import com.something.sthkey.domain.config.ExpressionBinding
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER_MODE1
 import com.something.sthkey.domain.config.DEFAULT_CPS_TEMPLATE
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER
+import com.something.sthkey.domain.config.CPS_PLACEHOLDER_MODE1
 import com.something.sthkey.domain.config.DEFAULT_CPS_TEMPLATE_MODE1
 import com.something.sthkey.domain.config.DEFAULT_FONT_ID
 import com.something.sthkey.domain.config.defaultConfig
@@ -23,6 +27,7 @@ import com.something.sthkey.domain.config.migratedOutlineColors
 import com.something.sthkey.domain.config.Opacity
 import com.something.sthkey.domain.config.ShadowMode
 import com.something.sthkey.domain.config.TextOffset
+import com.something.sthkey.domain.config.TextOutline
 import com.something.sthkey.domain.config.TextShadow
 import com.something.sthkey.domain.config.TextSpacing
 import com.something.sthkey.domain.config.TouchFeelSpec
@@ -212,7 +217,7 @@ object JsonConfigCodec {
      *
      * > 触屏样式内，行为栏的功能外显都做成**与键盘样式一样**的
      */
-    private val KEY_GRID_STYLES = setOf(StyleId.KEYSTROKES, StyleId.GAMEPAD2, StyleId.TOUCHING)
+    private val KEY_GRID_STYLES = setOf(StyleId.KEYSTROKES, StyleId.GAMEPAD, StyleId.TOUCHING)
 
     private val STYLE_SPECIFIC_KEYS: Map<String, Set<String>> = mapOf(
         /*
@@ -240,9 +245,9 @@ object JsonConfigCodec {
         "spaceKeyOnTop" to setOf(StyleId.KEYSTROKES, StyleId.TOUCHING),
 
         /* ── 只属于手柄（标准）样式 —— 全在 KeyLayout.joystickLayoutBoxes 里 ── */
-        "showShoulderButtons" to setOf(StyleId.GAMEPAD2),
-        "showAButton" to setOf(StyleId.GAMEPAD2),
-        "aButtonOnTop" to setOf(StyleId.GAMEPAD2),
+        "showShoulderButtons" to setOf(StyleId.GAMEPAD),
+        "showAButton" to setOf(StyleId.GAMEPAD),
+        "aButtonOnTop" to setOf(StyleId.GAMEPAD),
 
         /*
          * ⚠️ **摇杆互换：手柄与触屏共用** —— 用户明确要求触屏保留它。
@@ -250,7 +255,7 @@ object JsonConfigCodec {
          * ⚠️ 判据是"有没有两个摇杆"，而那正是 `usesJoystickLayout`
          * （键盘与自定义 Key 没有摇杆，显示这个开关点了也没反应）。
          */
-        "swapSticks" to setOf(StyleId.GAMEPAD2, StyleId.TOUCHING),
+        "swapSticks" to setOf(StyleId.GAMEPAD, StyleId.TOUCHING),
 
         /* ── 只属于 Live2D 样式 ── */
         "live2d" to setOf(StyleId.KEYBOARD_CAT),
@@ -292,10 +297,6 @@ object JsonConfigCodec {
         "showMouseButtons" to KEY_GRID_STYLES,
         "keyHeightPercent" to KEY_GRID_STYLES,
         "keyGapPercent" to KEY_GRID_STYLES,
-        "mouseCpsEnabled" to KEY_GRID_STYLES,
-        "mouseCpsMode" to KEY_GRID_STYLES,
-        "cpsTextTemplate" to KEY_GRID_STYLES,
-        "cpsTextTemplateMode1" to KEY_GRID_STYLES,
         "bitmapFontId" to KEY_GRID_STYLES,
         "textOffsetX" to KEY_GRID_STYLES,
         "textOffsetY" to KEY_GRID_STYLES,
@@ -303,6 +304,7 @@ object JsonConfigCodec {
         "textSpacing" to KEY_GRID_STYLES,
         "slotTextSpacings" to KEY_GRID_STYLES,
         "outline" to KEY_GRID_STYLES,
+        "textOutline" to KEY_GRID_STYLES,
         "shadow" to KEY_GRID_STYLES,
         "opacity" to KEY_GRID_STYLES,
 
@@ -323,7 +325,7 @@ object JsonConfigCodec {
          * 摇杆观感:手柄/键盘/触屏会读;自定义 Key **只有在真的放了摇杆组件时**
          * 才写（它是"新建摇杆组件时的初始观感"）—— 那条例外在编码处单独判断。
          */
-        "joystick" to setOf(StyleId.GAMEPAD2, StyleId.KEYSTROKES, StyleId.TOUCHING),
+        "joystick" to setOf(StyleId.GAMEPAD, StyleId.KEYSTROKES, StyleId.TOUCHING),
 
         /* ── 只属于触屏样式 ── */
         "touch" to setOf(StyleId.TOUCHING),
@@ -427,7 +429,6 @@ object JsonConfigCodec {
             cornerRadiusEnabled = true,
             showShiftKey = true,
             showMouseButtons = true,
-            mouseCpsEnabled = true,
             slotTextOffsets = emptyMap(),
             /*
              * ============================================================
@@ -486,7 +487,7 @@ object JsonConfigCodec {
     private fun probeConfigsForKnownKeys(): List<KeyStrokesConfig> =
         listOf(
             StyleId.KEYSTROKES,
-            StyleId.GAMEPAD2,
+            StyleId.GAMEPAD,
             StyleId.KEYBOARD_CAT,
             StyleId.TOUCHING,
             StyleId.CUSTOM_KEY,
@@ -531,10 +532,6 @@ object JsonConfigCodec {
         "animationDurationSec" to "动画时长",
         "showShiftKey" to "显示 Shift 键",
         "showMouseButtons" to "显示鼠标按键",
-        "mouseCpsEnabled" to "显示 CPS",
-        "mouseCpsMode" to "CPS 显示模式",
-        "cpsTextTemplate" to "CPS 文本（模式 2）",
-        "cpsTextTemplateMode1" to "CPS 文本（模式 1）",
         "customOpacityPercent" to "自定义 Key 的整体不透明度",
         "keyMappings" to "键位映射",
         "live2d" to "Live2D 设置",
@@ -770,7 +767,7 @@ object JsonConfigCodec {
          * 而那种反推必然吃掉用户的真实选择。
          *
          * ⚠️ 它**只写给键盘样式**（`spaceKeyOnTop` 同理）——
-         * gamepad2 那边管行顺序的是 `aButtonOnTop`，两个字段互不相干。
+         * 手柄那边管行顺序的是 `aButtonOnTop`，两个字段互不相干。
          */
         if (appliesTo(config.styleId, "showSpaceKey")) {
             put("showSpaceKey", config.showSpaceKey)
@@ -802,12 +799,16 @@ object JsonConfigCodec {
             /* 自定义 Key:只有真的放了摇杆组件才写（它是新建组件的初始观感） */
             put("joystick", encodeJoystick(config.joystick))
         }
-        if (appliesTo(config.styleId, "mouseCpsEnabled")) {
-            put("mouseCpsEnabled", config.mouseCpsEnabled)
-            put("mouseCpsMode", config.mouseCpsMode)
-            put("cpsTextTemplate", config.cpsTextTemplate)
-            put("cpsTextTemplateMode1", config.cpsTextTemplateMode1)
-        }
+        /*
+         * ⚠️ **不再写 CPS 四个字段**（2026-12-12）。
+         *
+         * CPS 现在完全由键位文字里的占位符表达（`(cps)` / `(cps2)`），
+         * 所以 `mouseCpsEnabled` / `mouseCpsMode` / `cpsTextTemplate` /
+         * `cpsTextTemplateMode1` 已经不写进 JSON。
+         *
+         * ⚠️ 读取时**仍然认**它们并迁移成文字（见 `decode` 里的迁移），
+         * 这样老配置升级上来不会丢 CPS。
+         */
 
         if (appliesTo(config.styleId, "colors")) {
         put("colors", JSONObject().apply {
@@ -818,6 +819,9 @@ object JsonConfigCodec {
             // 描边与阴影各按状态存一份（老版本只有一个描边色，见 decodeColors 的迁移）
             put("outlineUp", config.colors.outlineUp)
             put("outlineDown", config.colors.outlineDown)
+            // 文字描边（2026-12-12）：与键帽描边并列，默认取键帽色
+            put("textOutlineUp", config.colors.textOutlineUp)
+            put("textOutlineDown", config.colors.textOutlineDown)
             put("shadowUp", config.colors.shadowUp)
             put("shadowDown", config.colors.shadowDown)
         })
@@ -923,6 +927,17 @@ object JsonConfigCodec {
             )
         }
 
+        /* 文字描边：与键帽描边**并列**的独立开关，键名分开避免混淆 */
+        if (appliesTo(config.styleId, "textOutline")) {
+            put(
+                "textOutline",
+                JSONObject().apply {
+                    put("enabled", config.textOutline.enabled)
+                    put("width", config.textOutline.width.toDouble())
+                },
+            )
+        }
+
         if (appliesTo(config.styleId, "shadow")) {
             put(
                 "shadow",
@@ -938,13 +953,15 @@ object JsonConfigCodec {
             put(
                 "opacity",
                 JSONObject().apply {
-                    // 八个值：四个元素 × 按下/未按下
+                    // 十个值：五个元素 × 按下/未按下（文字描边 2026-12-12 加入）
                     put("keyUp", config.opacity.keyUp)
                     put("keyDown", config.opacity.keyDown)
                     put("textUp", config.opacity.textUp)
                     put("textDown", config.opacity.textDown)
                     put("outlineUp", config.opacity.outlineUp)
                     put("outlineDown", config.opacity.outlineDown)
+                    put("textOutlineUp", config.opacity.textOutlineUp)
+                    put("textOutlineDown", config.opacity.textOutlineDown)
                     put("shadowUp", config.opacity.shadowUp)
                     put("shadowDown", config.opacity.shadowDown)
                 },
@@ -1099,6 +1116,35 @@ object JsonConfigCodec {
     fun decode(json: JSONObject): KeyStrokesConfig {
         val defaults = defaultConfig()
 
+        /*
+         * ============================================================
+         * CPS 老字段 → 键位文字（2026-12-12）
+         * ============================================================
+         * CPS 四个字段（`mouseCpsEnabled` / `mouseCpsMode` /
+         * `cpsTextTemplate` / `cpsTextTemplateMode1`）**已从数据模型删除**，
+         * 能力改由键位文字里的占位符表达。
+         *
+         * 所以读取老配置时要把它们**翻译成文字**：
+         *
+         * | 旧模式 | 迁移结果 |
+         * |---|---|
+         * | 1 | `鼠标键位文字 + 模板Mode1`（默认 `(cps2)`） |
+         * | 2 | 同模式 3（模式 2 早就删了，见下） |
+         * | 3 | `鼠标键位文字 + \n + 模板`（默认 `CPS: (cps)`） |
+         *
+         * ⚠️ 用**转义 `\n`** 而不是真换行：文字输入框是单行的，
+         * 真换行会变成"看不见但存在"的一行，用户点空白还能改到文字。
+         */
+        val migratedMappings = migrateLegacyCpsFields(
+            mappings = decodeKeyMappings(json.optJSONArray("keyMappings")),
+            cpsEnabled = json.optBoolean("mouseCpsEnabled", false),
+            cpsMode = json.optInt("mouseCpsMode", 1),
+            template = json.optString("cpsTextTemplate", DEFAULT_CPS_TEMPLATE)
+                .ifBlank { DEFAULT_CPS_TEMPLATE },
+            templateMode1 = json.optString("cpsTextTemplateMode1", DEFAULT_CPS_TEMPLATE_MODE1)
+                .ifBlank { DEFAULT_CPS_TEMPLATE_MODE1 },
+        )
+
         return KeyStrokesConfig(
             id = json.optString("id").ifBlank { defaults.id },
             name = json.optString("name").ifBlank { defaults.name },
@@ -1147,6 +1193,7 @@ object JsonConfigCodec {
             textSpacing = decodeTextSpacing(json.optJSONObject("textSpacing")),
             slotTextSpacings = decodeSlotTextSpacings(json.optJSONObject("slotTextSpacings")),
             outline = decodeOutline(json.optJSONObject("outline")),
+            textOutline = decodeTextOutline(json.optJSONObject("textOutline")),
             shadow = decodeShadow(json.optJSONObject("shadow")),
             opacity = decodeOpacity(json.optJSONObject("opacity")),
             /*
@@ -1198,7 +1245,7 @@ object JsonConfigCodec {
              * ⚠️ `showSpaceKey`:最朴素的两行 —— 存了就用存的，没存就给样式默认
              * ============================================================
              * 这个字段在两种样式里语义不同（键盘 = 显不显示空格那一行；
-             * gamepad2 = 显不显示 SPACE 槽位，与 `showAButton` 同位置），
+             * 手柄 = 显不显示 SPACE 槽位，与 `showAButton` 同位置），
              * 所以**缺省值按样式给** —— 这是它唯一特殊的地方。
              *
              * ⚠️ **不要再加任何"判断这个值是不是坏数据"的分支。**
@@ -1231,7 +1278,7 @@ object JsonConfigCodec {
                 /*
                  * ⚠️ 老配置（v2.6.0 之前没有这个开关）:键盘样式那时候
                  * 空格是**恒定显示**的，所以补 `true` 才是"保持原样"；
-                 * gamepad2 那时候根本没有 SPACE 槽位，补 `false`。
+                 * 手柄那时候根本没有 SPACE 槽位，补 `false`。
                  */
                 defaultShowSpaceKey(
                     OverlayStyleRegistry.resolveOrDefault(
@@ -1264,30 +1311,12 @@ object JsonConfigCodec {
                     KeyLayout.KEY_GAP_PERCENT_MAX,
                 ),
             joystick = decodeJoystick(json.optJSONObject("joystick")),
-            mouseCpsEnabled = json.optBoolean("mouseCpsEnabled", false),
             /*
-             * ⚠️ **模式 2（独立 CPS 组件）已删除** —— 老配置里存着 2 的
-             * 要迁移成 3（键内两行）。
-             *
-             * 不迁移的话它落在**空模式**上:布局不生成任何 CPS 内容，
-             * 表现是"CPS 打开了但什么都不显示" —— 而用户会以为是开关坏了。
-             *
-             * ⚠️ 界面上现在只有"模式 1 / 模式 2"两个按钮，但**内部编号
-             * 仍是 1 与 3** —— 改编号会让所有老配置静默变掉。
+             * ⚠️ 键位映射先过一遍**CPS 迁移**（2026-12-12）：
+             * 老配置开着「显示 CPS」开关的，要在这里把占位符补进去。
+             * 见 [migrateLegacyCpsToPlaceholder]。
              */
-            mouseCpsMode = json.optInt("mouseCpsMode", 1).let {
-                when {
-                    it == 2 -> 3
-                    else -> it.coerceIn(1, 3)
-                }
-            },
-            cpsTextTemplate = json.optString("cpsTextTemplate", DEFAULT_CPS_TEMPLATE)
-                .ifBlank { DEFAULT_CPS_TEMPLATE },
-            cpsTextTemplateMode1 = json.optString(
-                "cpsTextTemplateMode1",
-                DEFAULT_CPS_TEMPLATE_MODE1,
-            ).ifBlank { DEFAULT_CPS_TEMPLATE_MODE1 },
-            keyMappings = decodeKeyMappings(json.optJSONArray("keyMappings")),
+            keyMappings = migratedMappings,
             live2d = decodeLive2D(json.optJSONObject("live2d")),
             /*
              * 自定义 Key 布局。
@@ -1592,6 +1621,10 @@ object JsonConfigCodec {
     private fun decodeShadow(json: JSONObject?): TextShadow =
         AppearanceCodec.shadow(json.asReader())
 
+    /** 文字描边（与键帽描边并列，键名 `textOutline`） */
+    private fun decodeTextOutline(json: JSONObject?): TextOutline =
+        AppearanceCodec.textOutline(json.asReader())
+
     private fun decodeOpacity(json: JSONObject?): Opacity =
         AppearanceCodec.opacity(json.asReader())
 
@@ -1612,6 +1645,71 @@ object JsonConfigCodec {
                 .coerceIn(0.5f, 5f),
             color = null,
         )
+    }
+
+    /**
+     * ============================================================
+     * CPS 老字段 → 键位文字（2026-12-12）
+     * ============================================================
+     * CPS 的四个字段已从数据模型**删除**，能力改由**键位文字里的占位符**表达。
+     * 所以读老配置时要把它们翻译成文字：
+     *
+     * | 旧模式 | 迁移结果 |
+     * |---|---|
+     * | 1 | `鼠标键位文字` + `模板Mode1`（默认 `(cps2)`） |
+     * | 2 | 按 3 处理（模式 2 早被删掉，见下） |
+     * | 3 | `鼠标键位文字` + `\n` + `模板`（默认 `CPS: (cps)`） |
+     *
+     * ⚠️ 旧模式 2 是"独立的 CPS 槽位"，早就删了并迁移成 3，
+     * 所以这里把它当 3 处理 —— 否则那批配置会一个 CPS 都不显示。
+     *
+     * ⚠️ 用**转义 `\n`**（两个字符）而不是真换行：
+     * 键位文字输入框是单行的，真换行会变成"看不见但存在"的一行。
+     *
+     * ⚠️ 只对**鼠标键 / 扳机**补（白名单与 `KeyLayout.applyCpsLabels` 一致），
+     * 否则 W/A/S/D 上也会冒出 CPS（历史 bug，不能再犯）。
+     */
+    private fun migrateLegacyCpsFields(
+        mappings: List<KeyMapping>,
+        cpsEnabled: Boolean,
+        cpsMode: Int,
+        template: String,
+        templateMode1: String,
+    ): List<KeyMapping> {
+        if (!cpsEnabled) return mappings
+
+        /*
+         * ⚠️ 白名单：只有这些槽位在旧版本里会显示 CPS。
+         * 模式 1 接在 LMB / RMB 后面；模式 3 是键内第二行，同样只挂它们。
+         * ⚠️ 手柄样式下 LMB / RMB 在屏幕上就是 LT / RT（见 `gamepadKeyMappings`），
+         * 所以一套白名单两边都对。
+         */
+        val cpsSlotIds = setOf("LMB", "RMB")
+        val mode = if (cpsMode == 2) 3 else cpsMode
+
+        return mappings.map { mapping ->
+            if (mapping.id !in cpsSlotIds) return@map mapping
+
+            /* 已经自己写过占位符 → 尊重用户，不重复加 */
+            if (mapping.displayText.contains(CPS_PLACEHOLDER) ||
+                mapping.displayText.contains(CPS_PLACEHOLDER_MODE1)
+            ) {
+                return@map mapping
+            }
+
+            val suffix = when (mode) {
+                /*
+                 * 模式 1：CPS 接在主文字**后面**，模板默认就是 `(cps2)`
+                 * （占位符自带前导空格，0 时整段消失）。
+                 */
+                1 -> templateMode1
+                /*
+                 * 模式 3：CPS 在键内**第二行**，所以要先加一个转义换行。
+                 */
+                else -> "\\n" + template
+            }
+            mapping.copy(displayText = mapping.displayText + suffix)
+        }
     }
 
     /**

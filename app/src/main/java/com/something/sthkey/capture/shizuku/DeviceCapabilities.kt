@@ -367,7 +367,7 @@ internal object DeviceCapabilitiesParser {
  * ============================================================
  * 放在这里而不是 [com.something.sthkey.domain.keys.KeyCodes]:
  * 那边是**按键**码(会被用户绑到组件上),而轴码是**设备能力**的一部分,
- * 用户不直接绑定它 —— 摇杆轴由样式自己消费(见 gamepad1 / gamepad2)。
+ * 用户不直接绑定它 —— 摇杆轴由样式自己消费(见手柄样式)。
  *
  * ⚠️ 值必须与 Linux `input-event-codes.h` 一致,写错就是"摇杆不动"。
  */

@@ -1,5 +1,7 @@
 package com.something.sthkey.ui.feature.settings
 
+import androidx.compose.material.icons.filled.DataObject
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
@@ -60,6 +62,7 @@ import com.something.sthkey.ui.component.SectionHeader
 import com.something.sthkey.ui.component.SectionHint
 import com.something.sthkey.ui.component.SettingDropdownItem
 import com.something.sthkey.ui.component.SettingItem
+import com.something.sthkey.ui.component.SettingSubtitlesVisibility
 import com.something.sthkey.ui.component.SettingsCard
 import com.something.sthkey.ui.EditMode
 import com.something.sthkey.ui.feature.announcement.AnnouncementDialog
@@ -88,6 +91,8 @@ fun SettingsScreen(
     onOpenDebug: () -> Unit,
     onOpenAbout: () -> Unit,
     onReopenSetup: () -> Unit,
+    /** 打开「疑难杂症」里的某份文档（参数是文档 id，见 `DocId`） */
+    onOpenDoc: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showResetSetupDialog by remember { mutableStateOf(false) }
@@ -170,7 +175,7 @@ fun SettingsScreen(
 
     ScrollableScreen(
         title = "设置",
-        subtitle = "权限、诊断与关于信息",
+        subtitle = "权限、诊断与关于",
         modifier = modifier,
     ) {
 
@@ -229,7 +234,41 @@ fun SettingsScreen(
                     subtitle = "发布于 ${AppAnnouncement.latest.date}",
                     leadingIcon = Icons.Default.Campaign,
                     onClick = { showAnnouncement = true },
+                    /* 发布日期是**元数据**，不是解释 —— 关掉「显示设置项说明」也留着 */
+                    essential = true,
                 )
+            }
+        }
+
+        /*
+         * ============================================================
+         * 疑难杂症
+         * ============================================================
+         * 用户的原话：放在设置页靠上的位置、更新公告下方。
+         *
+         * ⚠️ 为什么这些长文档不放「关于」页：
+         * 「关于」是查开源地址与许可证的地方，属于"看一眼就走"；
+         * 而权限说明是**用户卡住时会反复翻的**，必须显眼。
+         *
+         * ⚠️ 每份文档是一整页（`DocScreen`）而不是对话框：
+         * 权限说明有十几个小节，在小窗口里滚很难受。
+         */
+        item { SectionHeader("疑难杂症") }
+
+        item {
+            SettingsCard {
+                settingsDocs.forEachIndexed { index, doc ->
+                    if (index > 0) CardDivider()
+                    SettingItem(
+                        title = doc.title,
+                        subtitle = doc.subtitle,
+                        leadingIcon = when (doc.id) {
+                            DocId.PERMISSION -> Icons.Default.AdminPanelSettings
+                            else -> Icons.Default.DataObject
+                        },
+                        onClick = { onOpenDoc(doc.id) },
+                    )
+                }
             }
         }
 
@@ -259,7 +298,7 @@ fun SettingsScreen(
                 SettingItem(
                     title = "重置首次启动引导",
                     leadingIcon = Icons.Rounded.RestartAlt,
-                    subtitle = "清除引导完成标记，下次启动重新进入引导页",
+                    subtitle = "下次启动重进引导",
                     onClick = { showResetSetupDialog = true },
                 )
             }
@@ -331,7 +370,7 @@ fun SettingsScreen(
                 SettingItem(
                     title = "显示配置描述",
                     leadingIcon = Icons.Rounded.Subject,
-                    subtitle = "关掉之后卡片只有名称，列表更紧凑",
+                    subtitle = "关掉后只显示名称",
                     trailing = {
                         ExpressiveSwitch(
                             checked = viewModel.configListShowDescription,
@@ -345,7 +384,7 @@ fun SettingsScreen(
                 SettingItem(
                     title = "把导出/复制/删除收进「更多」",
                     leadingIcon = Icons.Rounded.MoreHoriz,
-                    subtitle = "开启后卡片右上角只有一个竖三点图标，卡片更干净",
+                    subtitle = "右上角只留竖三点",
                     trailing = {
                         ExpressiveSwitch(
                             checked = viewModel.configListCompactActions,
@@ -441,12 +480,14 @@ fun SettingsScreen(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Text(
-                        text = "选「${ExportMethod.ASK.label}」就会恢复成每次都问；" +
-                            "导出窗口里勾上「设为默认」也会改这里。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    /* 受「显示设置项说明」控制 */
+                    if (SettingSubtitlesVisibility.enabled) {
+                        Text(
+                            text = "导出时勾「设为默认」也会改这里",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
@@ -459,6 +500,10 @@ fun SettingsScreen(
                      *
                      * 想存到别处仍然可以：选「手动选择位置」，
                      * 每次自己在系统选择器里挑（那条路一直正常）。
+                     */
+                    /*
+                     * ⚠️ 这条**不受开关控制**：它是**路径事实**（存到哪），
+                     * 不是功能解释 —— 关掉说明后用户仍然需要知道文件在哪。
                      */
                     Text(
                         text = "「${ExportMethod.DOWNLOAD.label}」存到 下载/sthkeyconfigs；" +
@@ -506,7 +551,7 @@ fun SettingsScreen(
             SettingsCard {
                 SettingItem(
                     title = "字体库",
-                    subtitle = "导入、改名、删除字体（含图片字体）",
+                    subtitle = "导入、改名、删除",
                     leadingIcon = Icons.Rounded.FontDownload,
                     onClick = { showFontLibrary = true },
                 )
@@ -515,7 +560,7 @@ fun SettingsScreen(
 
                 SettingItem(
                     title = "Live2D 库",
-                    subtitle = "导入、改名、删除 Live2D 模型",
+                    subtitle = "导入、改名、删除",
                     leadingIcon = Icons.Rounded.ViewInAr,
                     onClick = { showLive2DLibrary = true },
                 )
@@ -534,7 +579,7 @@ fun SettingsScreen(
             SettingsCard {
                 SettingItem(
                     title = "调试",
-                    subtitle = "手动切换 root / Shizuku，查看运行日志",
+                    subtitle = "切换通道、看日志",
                     leadingIcon = Icons.Default.BugReport,
                     onClick = onOpenDebug,
                 )
@@ -553,7 +598,7 @@ fun SettingsScreen(
             SettingsCard {
                 SettingItem(
                     title = "关于本应用",
-                    subtitle = "版本信息、开源仓库、许可证与交流群",
+                    subtitle = "版本、仓库、许可证",
                     leadingIcon = Icons.Default.Info,
                     onClick = onOpenAbout,
                 )
@@ -568,9 +613,12 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Spacer(modifier = Modifier.height(8.dp))
+                /*
+                 * ⚠️ 这条**不受开关控制**：它说明"各通道能读什么"，
+                 * 是**能力事实**（无障碍只支持键盘，不说用户会以为它坏了）。
+                 */
                 Text(
-                    text = "读取外接键盘、鼠标与手柄的输入事件：" +
-                        "root / Shizuku 可读全部，无障碍仅支持键盘。",
+                    text = "root / Shizuku 可读全部，无障碍仅支持键盘",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -1,5 +1,6 @@
 package com.something.sthkey.ui.feature.config
 
+import com.something.sthkey.ui.component.MarkdownText
 import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -129,10 +130,19 @@ fun ConfigGroupDetailScreen(
                  * ⚠️ 点开是对话框，不是就地编辑:就地编辑要处理焦点、键盘顶起、失焦保存，
                  * 收益不值那个复杂度。
                  */
+                /*
+                 * ⚠️⚠️ **名称与描述是 `essential = true`**（2026-12-13）。
+                 *
+                 * 判据见 `SettingItem` 里那张表："**没有它用户会丢失事实**"。
+                 * 这两行的副标题就是**组合的真实数据本身**（名字叫什么、描述写了什么）——
+                 * 不是"解释这个设置是干什么的"那种补充说明。
+                 * 关掉"显示设置项说明"后它们必须**照样显示**，否则用户看不见自己起的名。
+                 */
                 SettingItem(
                     title = "名称",
                     subtitle = group.name,
                     leadingIcon = Icons.Rounded.DriveFileRenameOutline,
+                    essential = true,
                     onClick = { renaming = true },
                 )
                 CardDivider()
@@ -140,6 +150,7 @@ fun ConfigGroupDetailScreen(
                     title = "描述",
                     subtitle = group.description.ifBlank { "（未填写）" },
                     leadingIcon = Icons.Rounded.Notes,
+                    essential = true,
                     onClick = { editingDescription = true },
                 )
             }
@@ -304,7 +315,7 @@ fun ConfigGroupDetailScreen(
             onDismissRequest = { deleting = null },
             title = { Text("删除「${target.name}」？") },
             text = {
-                Text(
+                MarkdownText(
                     "这会**永久删除**这份配置（不只是移出组合），" +
                         "它会先从本组合里移除，然后从配置列表里消失。",
                 )

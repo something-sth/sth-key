@@ -1,5 +1,6 @@
 package com.something.sthkey.ui.feature.custom
 
+import com.something.sthkey.ui.component.MarkdownText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -1116,7 +1117,12 @@ private fun JoystickSubLabel(text: String) {
 /** 说明文字 */
 @Composable
 private fun JoystickHint(text: String) {
-    Text(
+    /*
+     * ⚠️ 用 `MarkdownText`：这里的文案大量用 `**关键词**` 强调
+     * （"只吃绑定了它的区域"、"没有自动回中"、"全程匀速"…），
+     * 直接丢给 `Text` 会把星号原样显示出来。
+     */
+    MarkdownText(
         text = text,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,

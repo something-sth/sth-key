@@ -782,6 +782,20 @@ class AppPrefs private constructor(context: Context) {
         }
 
     /**
+     * 是否显示**解释性**的设置项副标题（「显示设置项说明」）。
+     *
+     * 默认 `true`：新用户看得到说明。老用户关掉后界面变紧凑。
+     *
+     * ⚠️ 只影响"解释功能"的副标题；状态、错误诊断、版本号、路径这类
+     * **必需信息**不受影响（见 `SettingItem` 的 `essential` 参数）。
+     */
+    var showSettingSubtitles: Boolean
+        get() = prefs.getBoolean(KEY_SHOW_SETTING_SUBTITLES, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SHOW_SETTING_SUBTITLES, value).apply()
+        }
+
+    /**
      * Live2D 渲染帧率（30 / 60 / 90 / 120，默认 60）。
      *
      * ⚠️ 这只是"让 WebView 别按 60 节流"，**实际上限取决于屏幕刷新率**：
@@ -932,6 +946,7 @@ class AppPrefs private constructor(context: Context) {
     private const val KEY_LIVE2D_FPS = "live2d_fps"
     private const val KEY_GAMEPAD_COMPAT_MODE = "gamepad_compat_mode"
     private const val KEY_UI_SCALE_PERCENT = "ui_scale_percent"
+    private const val KEY_SHOW_SETTING_SUBTITLES = "show_setting_subtitles"
     private const val KEY_APPEARANCE_PALETTE = "appearance_palette"
     private const val KEY_APPEARANCE_COLOR_SPEC = "appearance_color_spec"
     private const val KEY_APPEARANCE_NAV_RAIL = "appearance_nav_rail"

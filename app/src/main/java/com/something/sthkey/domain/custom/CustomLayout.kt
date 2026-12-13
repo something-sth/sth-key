@@ -96,13 +96,23 @@ object CustomLayout {
     const val OUTLINE_WIDTH_MAX = 20f
 
     /**
+     * **文字描边**宽度范围（dp，基础坐标）。
+     *
+     * ⚠️ 单独一组常量而不是复用 [OUTLINE_WIDTH_MIN]/[OUTLINE_WIDTH_MAX]：
+     * 文字描边贴着字形，超过十来 dp 就会把笔画填成一团黑块；
+     * 而键帽描边 20 在 1000 边长的组件上仍然合理。两者量程本来就该不同。
+     */
+    const val TEXT_OUTLINE_WIDTH_MIN = 0.5f
+    const val TEXT_OUTLINE_WIDTH_MAX = 12f
+
+    /**
      * 阴影尺寸范围。
      *
      * ⚠️ 上限从 8 提到 30 —— 理由与 [OUTLINE_WIDTH_MAX] 完全一样
      * （组件能到 1000，8 的阴影在它上面看不见）。
      */
     const val SHADOW_SIZE_MIN = 0.5f
-    const val SHADOW_SIZE_MAX = 45f
+    const val SHADOW_SIZE_MAX = 8f
 
     /** 圆角程度范围（短边百分比） */
     const val CORNER_PERCENT_MIN = 0f
@@ -168,15 +178,19 @@ object CustomLayout {
     )
 
     fun bounds(components: List<CustomComponent>): Bounds {
-        if (components.isEmpty()) {
+        /*
+         * ⚠️ **隐藏的组件要排除**（2026-12-13 图层功能）：隐藏 = 不渲染，
+         * 若仍计入包围盒，悬浮窗会留出一块什么都没有的空白。
+         */
+        val visibleComponents = components.filter { !it.hidden }
+        if (visibleComponents.isEmpty()) {
             return Bounds(offsetX = 0f, offsetY = 0f, width = 1f, height = 1f, visible = false)
         }
 
-        val left = components.minOf { it.x }
-        val top = components.minOf { it.y }
-        val right = components.maxOf { it.x + it.width }
-        val bottom = components.maxOf { it.y + it.height }
-
+        val left = visibleComponents.minOf { it.x }
+        val top = visibleComponents.minOf { it.y }
+        val right = visibleComponents.maxOf { it.x + it.width }
+        val bottom = visibleComponents.maxOf { it.y + it.height }
         return Bounds(
             offsetX = left,
             offsetY = top,
@@ -322,10 +336,20 @@ object CustomLayout {
         opacityPercent = if (pressed) style.textOpacityDown else style.textOpacityUp,
     )
 
-    /** 描边颜色（ARGB，按状态） */
+    /** **键帽**描边颜色（ARGB，按状态） */
     fun outlineColor(style: ComponentStyle, pressed: Boolean): Int = argb(
         rgb = if (pressed) style.outlineDown else style.outlineUp,
         opacityPercent = if (pressed) style.outlineOpacityDown else style.outlineOpacityUp,
+    )
+
+    /** **文字**描边颜色（ARGB，按状态）；默认取键帽色，见 `ComponentStyle.textOutline*` */
+    fun textOutlineColor(style: ComponentStyle, pressed: Boolean): Int = argb(
+        rgb = if (pressed) style.textOutlineDown else style.textOutlineUp,
+        opacityPercent = if (pressed) {
+            style.textOutlineOpacityDown
+        } else {
+            style.textOutlineOpacityUp
+        },
     )
 
     /** 文字阴影颜色（ARGB，按状态） */
@@ -342,10 +366,23 @@ object CustomLayout {
             null
         }
 
-    /** 描边宽度（dp）；未启用时返回 0 */
+    /** **键帽**描边宽度（dp）；未启用时返回 0 */
     fun outlineWidth(style: ComponentStyle): Float =
         if (style.outlineEnabled) {
             style.outlineWidth.coerceIn(OUTLINE_WIDTH_MIN, OUTLINE_WIDTH_MAX)
+        } else {
+            0f
+        }
+
+    /**
+     * **文字**描边宽度（dp）；未启用时返回 0。
+     *
+     * ⚠️ 与 [outlineWidth] 各自独立（两个开关），宽度量程也各自独立 ——
+     * 文字描边贴着字形，太大就会糊成一团，所以量程与键帽描边相同但不共享值。
+     */
+    fun textOutlineWidth(style: ComponentStyle): Float =
+        if (style.textOutlineEnabled) {
+            style.textOutlineWidth.coerceIn(TEXT_OUTLINE_WIDTH_MIN, TEXT_OUTLINE_WIDTH_MAX)
         } else {
             0f
         }

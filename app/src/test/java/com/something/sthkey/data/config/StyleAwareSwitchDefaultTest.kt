@@ -72,7 +72,7 @@ class StyleAwareSwitchDefaultTest {
      * 重新解码又变回 `true` → A 键行自己冒出来，用户报的就是这个），
      * 也不是"给解码加一条按样式的缺省"（那是在给一个不该有的字段写补丁）。
      *
-     * ⚠️ 而是**让布局不读它**:`KeyLayout` 里按 `styleId == GAMEPAD2` 判。
+     * ⚠️ 而是**让布局不读它**:`KeyLayout` 里按 `styleId == GAMEPAD` 判。
      * 于是触屏的 `showAButton` 是个**谁也不读的字段**，
      * 存 `true` 还是 `false` 都一样，冗余消失。
      */
@@ -83,7 +83,7 @@ class StyleAwareSwitchDefaultTest {
         assertTrue(
             "`KeyLayout` 里应当有一个按样式算出的 `usesAButton`（只有手柄为真）—— " +
                 "触屏/键盘不该读 `showAButton`",
-            source.contains("val usesAButton = config.styleId == StyleId.GAMEPAD2"),
+            source.contains("val usesAButton = config.styleId == StyleId.GAMEPAD"),
         )
         assertTrue(
             "A 键行必须用 `usesAButton && config.showAButton` 判，不能裸读 `config.showAButton`",

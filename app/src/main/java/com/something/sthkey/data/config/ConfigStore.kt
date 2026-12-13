@@ -10,7 +10,7 @@ import com.something.sthkey.domain.config.defaultShowSpaceKey
 import com.something.sthkey.domain.config.duplicate
 import com.something.sthkey.domain.config.resetParamsToDefault
 import com.something.sthkey.domain.config.touchingKeyMappings
-import com.something.sthkey.domain.config.gamepad2KeyMappings
+import com.something.sthkey.domain.config.gamepadKeyMappings
 import com.something.sthkey.domain.config.defaultKeyMappings
 import com.something.sthkey.domain.style.StyleId
 import com.something.sthkey.domain.style.OverlayStyleRegistry
@@ -164,7 +164,7 @@ class ConfigStore private constructor(context: Context) {
         /*
          * ⚠️ 键位映射要按样式给**不同的默认值**
          * ============================================================
-         * 「手柄」（gamepad2）的槽位显示的是键鼠的名字，
+         * 「手柄」（手柄）的槽位显示的是键鼠的名字，
          * 但实际该绑**手柄**的键（基岩版:RT=攻击、LT=挖掘、A=跳跃）。
          *
          * 用键盘那套默认值（`BTN_LEFT` / `BTN_RIGHT` / `KEY_SPACE`）的话，
@@ -183,7 +183,7 @@ class ConfigStore private constructor(context: Context) {
          * ⚠️ 所以三个样式**三种默认值**，一个都不能落到键盘那套上。
          */
         val mappings = when (resolvedStyle) {
-            StyleId.GAMEPAD2 -> gamepad2KeyMappings()
+            StyleId.GAMEPAD -> gamepadKeyMappings()
             StyleId.TOUCHING -> touchingKeyMappings()
             else -> defaultKeyMappings()
         }
@@ -211,11 +211,11 @@ class ConfigStore private constructor(context: Context) {
              * ⚠️ **必须按样式重算** `showSpaceKey`。
              *
              * `defaultConfig()` 是**键盘样式**的默认值（那里 `showSpaceKey = true`），
-             * 直接 `copy(styleId = GAMEPAD2)` 会把这个 `true` 带过去 ——
-             * 而 gamepad2 里的 SPACE 槽位与 `A_BUTTON` **是同一个屏幕位置**，
+             * 直接 `copy(styleId = GAMEPAD)` 会把这个 `true` 带过去 ——
+             * 而 手柄里的 SPACE 槽位与 `A_BUTTON` **是同一个屏幕位置**，
              * 于是新建的手柄配置会**凭空多出一行空格、和 A 键重叠**。
              *
-             * 用户报过:"新建的 gamepad2 配置现在会在下面多一个 space 组件"。
+             * 用户报过:"新建的手柄配置现在会在下面多一个 space 组件"。
              *
              * ⚠️ 这与上面 `keyMappings` 是**同一类问题**（键盘的默认值不能
              * 直接给手柄用）—— 所以两者放在一起改，别再漏第三个。

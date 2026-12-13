@@ -995,17 +995,27 @@ private fun GeometrySection(
 ) {
     val canvas = CustomLayout.BASE_CANVAS
 
-    OutlinedButton(
-        onClick = { onComponentChange(component.centeredOnCanvas(), true) },
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-    ) {
-        Text("居中")
-    }
-
-    HintText("定位区 $canvas × $canvas（虚线框；X/Y 滑块的可选范围）")
-    HintText("悬浮窗 $windowSize（实线框；屏幕上实际占这么大）")
+    /*
+     * ⚠️ **「居中」按钮已删除**（2026-12-12，用户要求）。
+     *
+     * 它做的是 `component.centeredOnCanvas()` —— 把组件摆到
+     * **固定 600×600 定位区**的正中。但那个参考边界早就没了：
+     * 画布已改成"去掉虚线定位区，视野对准内容"
+     * （见 `CustomLayoutEditorScreen` 里的说明），
+     * 于是"居中"对用户来说**没有可参照的东西**，含义不明。
+     *
+     * 用户原话："没有参考线，居中含义不明，删掉即可"。
+     *
+     * ⚠️ 原来下面还有两条 `HintText`：
+     * - "定位区 600×600（虚线框；X/Y 滑块的可选范围）"
+     * - "悬浮窗 W×H（实线框；屏幕上实际占这么大）"
+     *
+     * 这**两条也一起删了** —— 虚线框早就不存在了，
+     * 说"虚线框"是纯过时信息（用户："那个 600x600 画布的提示是过时的，
+     * 这玩意几百年前就没了"）。X/Y 滑块自己会显示数值，不需要坐标解释。
+     *
+     * ⚠️ `windowSize` 形参暂时保留（调用方还在传），下次整理再清。
+     */
 
     SliderRow(
         label = "X 轴",
@@ -1231,22 +1241,49 @@ private fun LookSection(
         )
     }
 
-    /* ---------- 描边 ---------- */
+    /* ---------- 键帽描边 ---------- */
 
     SwitchRow(
-        label = "描边",
+        label = "键帽描边",
         checked = component.style.outlineEnabled,
         onChange = { onStyleChange(component.style.copy(outlineEnabled = it), true) },
     )
     if (component.style.outlineEnabled) {
         SliderRow(
-            label = "描边宽度",
+            label = "键帽描边宽度",
             value = component.style.outlineWidth,
             range = CustomLayout.OUTLINE_WIDTH_MIN..CustomLayout.OUTLINE_WIDTH_MAX,
             display = formatTrimmed(component.style.outlineWidth),
             onBegin = onBeginContinuous,
             onEnd = onEndContinuous,
             onChange = { value -> onStyleChange(component.style.copy(outlineWidth = value), false) },
+        )
+    }
+
+    /*
+     * ---------- 文字描边 ----------
+     *
+     * ⚠️ 与上面的「键帽描边」**并列**、紧挨着放（用户要求这样排版）。
+     * 可操作项完全对称：开关 + 宽度；颜色与不透明度在「颜色」分区里同样对称。
+     *
+     * ⚠️ 它不等于下面的「文字阴影」：阴影可模糊可偏移，描边贴着字形。
+     */
+    SwitchRow(
+        label = "文字描边",
+        checked = component.style.textOutlineEnabled,
+        onChange = { onStyleChange(component.style.copy(textOutlineEnabled = it), true) },
+    )
+    if (component.style.textOutlineEnabled) {
+        SliderRow(
+            label = "文字描边宽度",
+            value = component.style.textOutlineWidth,
+            range = CustomLayout.TEXT_OUTLINE_WIDTH_MIN..CustomLayout.TEXT_OUTLINE_WIDTH_MAX,
+            display = formatTrimmed(component.style.textOutlineWidth),
+            onBegin = onBeginContinuous,
+            onEnd = onEndContinuous,
+            onChange = { value ->
+                onStyleChange(component.style.copy(textOutlineWidth = value), false)
+            },
         )
     }
 
@@ -1418,7 +1455,7 @@ private fun ColorSection(
 
     if (component.style.outlineEnabled) {
         HexColorRow(
-            label = "描边（未按下）",
+            label = "键帽描边（未按下）",
             value = component.style.outlineUp,
             alphaPercent = component.style.outlineOpacityUp,
             onValueChange = { onStyleChange(component.style.copy(outlineUp = it), true) },
@@ -1426,12 +1463,36 @@ private fun ColorSection(
         )
         if (hasPressed) {
             HexColorRow(
-                label = "描边（按下）",
+                label = "键帽描边（按下）",
                 value = component.style.outlineDown,
                 alphaPercent = component.style.outlineOpacityDown,
                 onValueChange = { onStyleChange(component.style.copy(outlineDown = it), true) },
                 onAlphaChange = {
                     onStyleChange(component.style.copy(outlineOpacityDown = it), true)
+                },
+            )
+        }
+    }
+
+    /* 文字描边颜色：紧跟键帽描边（两者并列），alpha 语义与其它项一致 */
+    if (component.style.textOutlineEnabled) {
+        HexColorRow(
+            label = "文字描边（未按下）",
+            value = component.style.textOutlineUp,
+            alphaPercent = component.style.textOutlineOpacityUp,
+            onValueChange = { onStyleChange(component.style.copy(textOutlineUp = it), true) },
+            onAlphaChange = {
+                onStyleChange(component.style.copy(textOutlineOpacityUp = it), true)
+            },
+        )
+        if (hasPressed) {
+            HexColorRow(
+                label = "文字描边（按下）",
+                value = component.style.textOutlineDown,
+                alphaPercent = component.style.textOutlineOpacityDown,
+                onValueChange = { onStyleChange(component.style.copy(textOutlineDown = it), true) },
+                onAlphaChange = {
+                    onStyleChange(component.style.copy(textOutlineOpacityDown = it), true)
                 },
             )
         }
@@ -1496,12 +1557,24 @@ private fun OpacitySection(
     }
 
     if (component.style.outlineEnabled) {
-        slider("描边（未按下）", component.style.outlineOpacityUp) { s, v ->
+        slider("键帽描边（未按下）", component.style.outlineOpacityUp) { s, v ->
             s.copy(outlineOpacityUp = v)
         }
         if (hasPressed) {
-            slider("描边（按下）", component.style.outlineOpacityDown) { s, v ->
+            slider("键帽描边（按下）", component.style.outlineOpacityDown) { s, v ->
                 s.copy(outlineOpacityDown = v)
+            }
+        }
+    }
+
+    /* 文字描边不透明度：紧跟键帽描边，顺序与颜色分区一致 */
+    if (component.style.textOutlineEnabled) {
+        slider("文字描边（未按下）", component.style.textOutlineOpacityUp) { s, v ->
+            s.copy(textOutlineOpacityUp = v)
+        }
+        if (hasPressed) {
+            slider("文字描边（按下）", component.style.textOutlineOpacityDown) { s, v ->
+                s.copy(textOutlineOpacityDown = v)
             }
         }
     }

@@ -171,6 +171,12 @@ object CustomLayoutCodec {
     private fun encodeComponent(component: CustomComponent): JSONObject = JSONObject().apply {
         put("type", typeIdOf(component))
         put("id", component.id)
+        /*
+         * ⚠️ **只在隐藏时才写**（2026-12-13 图层功能）：
+         * 默认可见，写一堆 `"hidden": false` 只会让配置文件变长。
+         * 解码时缺省就是 false，所以老配置读进来全是可见的 —— **不需要迁移**。
+         */
+        if (component.hidden) put("hidden", true)
         put("x", component.x.toDouble())
         put("y", component.y.toDouble())
         put("width", component.width.toDouble())
@@ -497,6 +503,13 @@ object CustomLayoutCodec {
         put("outlineDown", style.outlineDown)
         put("outlineOpacityUp", style.outlineOpacityUp)
         put("outlineOpacityDown", style.outlineOpacityDown)
+        // 文字描边（2026-12-12）：与键帽描边并列的独立字段
+        put("textOutlineEnabled", style.textOutlineEnabled)
+        put("textOutlineWidth", style.textOutlineWidth.toDouble())
+        put("textOutlineUp", style.textOutlineUp)
+        put("textOutlineDown", style.textOutlineDown)
+        put("textOutlineOpacityUp", style.textOutlineOpacityUp)
+        put("textOutlineOpacityDown", style.textOutlineOpacityDown)
         put("shadowEnabled", style.shadowEnabled)
         put("shadowMode", style.shadowMode.id)
         put("shadowSize", style.shadowSize.toDouble())
@@ -684,6 +697,7 @@ object CustomLayoutCodec {
 
                         add(
                             KeyComponent(
+                                hidden = item.optBoolean("hidden", false),
                                 id = id,
                                 x = geometry.x,
                                 y = geometry.y,
@@ -715,6 +729,7 @@ object CustomLayoutCodec {
                         val legacyCpsKeyCodes = decodeCpsKeyCodes(item)
                         add(
                             TextComponent(
+                                hidden = item.optBoolean("hidden", false),
                                 id = id,
                                 x = geometry.x,
                                 y = geometry.y,
@@ -748,6 +763,7 @@ object CustomLayoutCodec {
                     ComponentType.JOYSTICK_TOUCH,
                     -> add(
                         JoystickComponent(
+                            hidden = item.optBoolean("hidden", false),
                             id = id,
                             x = geometry.x,
                             y = geometry.y,
@@ -824,6 +840,7 @@ object CustomLayoutCodec {
                     -> add(
                         MediaComponent(
                             id = id,
+                                hidden = item.optBoolean("hidden", false),
                             x = geometry.x,
                             y = geometry.y,
                             width = geometry.width,
@@ -1039,10 +1056,17 @@ object CustomLayoutCodec {
 
         val legacyOutlineOpacity = percent(json, "outlineOpacity", defaults.outlineOpacityUp)
 
+        /*
+         * 键帽色要先算出来：**文字描边的默认颜色取键帽色**（不是文字色），
+         * 见 `ComponentStyle.textOutline*` 的说明。
+         */
+        val fillUp = json.optLong("fillUp", defaults.fillUp).and(0xFFFFFF)
+        val fillDown = json.optLong("fillDown", defaults.fillDown).and(0xFFFFFF)
+
         return ComponentStyle(
             // 颜色统一掩到 24 位：写进来的高 8 位（透明度）不属于这里，透明度单独存
-            fillUp = json.optLong("fillUp", defaults.fillUp).and(0xFFFFFF),
-            fillDown = json.optLong("fillDown", defaults.fillDown).and(0xFFFFFF),
+            fillUp = fillUp,
+            fillDown = fillDown,
             textUp = textUp,
             textDown = textDown,
             fillOpacityUp = percent(json, "fillOpacityUp", defaults.fillOpacityUp),
@@ -1058,6 +1082,30 @@ object CustomLayoutCodec {
             // 老配置只有一个描边不透明度 → 两个状态都用它
             outlineOpacityUp = percent(json, "outlineOpacityUp", legacyOutlineOpacity),
             outlineOpacityDown = percent(json, "outlineOpacityDown", legacyOutlineOpacity),
+            /*
+             * 文字描边（2026-12-12 新增）：老组件没有这些字段 →
+             * 开关关闭、宽度默认、颜色**跟随键帽色**（与 `ComponentStyle` 默认值一致）。
+             */
+            textOutlineEnabled = json.optBoolean("textOutlineEnabled", defaults.textOutlineEnabled),
+            textOutlineWidth = json.optDouble(
+                "textOutlineWidth",
+                defaults.textOutlineWidth.toDouble(),
+            ).toFloat().coerceIn(
+                CustomLayout.TEXT_OUTLINE_WIDTH_MIN,
+                CustomLayout.TEXT_OUTLINE_WIDTH_MAX,
+            ),
+            textOutlineUp = json.optLong("textOutlineUp", fillUp).and(0xFFFFFF),
+            textOutlineDown = json.optLong("textOutlineDown", fillDown).and(0xFFFFFF),
+            textOutlineOpacityUp = percent(
+                json,
+                "textOutlineOpacityUp",
+                defaults.textOutlineOpacityUp,
+            ),
+            textOutlineOpacityDown = percent(
+                json,
+                "textOutlineOpacityDown",
+                defaults.textOutlineOpacityDown,
+            ),
             // 阴影是本版新增的，老组件没有 → 用默认值（关闭）
             shadowEnabled = json.optBoolean("shadowEnabled", defaults.shadowEnabled),
             shadowMode = ShadowMode.fromId(

@@ -1,5 +1,6 @@
 package com.something.sthkey.ui.feature.config
 
+import androidx.compose.material.icons.rounded.Mouse
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -18,6 +19,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BorderColor
 import androidx.compose.material.icons.rounded.BorderStyle
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.FormatColorText
@@ -70,12 +72,11 @@ import com.something.sthkey.domain.keys.KeyCodes
 import com.something.sthkey.domain.config.ANIMATION_DURATION_MAX
 import com.something.sthkey.domain.config.ANIMATION_DURATION_MIN
 import com.something.sthkey.domain.config.AnimationMode
-import com.something.sthkey.domain.config.DEFAULT_CPS_TEMPLATE
-import com.something.sthkey.domain.config.DEFAULT_CPS_TEMPLATE_MODE1
 import com.something.sthkey.domain.config.KeyStrokesConfig
 import com.something.sthkey.domain.config.Live2DBackground
 import com.something.sthkey.domain.config.resetParamsToDefault
 import com.something.sthkey.domain.config.ShadowMode
+import com.something.sthkey.domain.config.TextOutline
 import com.something.sthkey.domain.config.TextShadow
 import com.something.sthkey.domain.custom.canConvertToCustom
 import com.something.sthkey.domain.custom.CustomLayout
@@ -790,7 +791,7 @@ fun ConfigEditorScreen(
                 SwitchItem(
                     title = "圆角",
                     leadingIcon = Icons.Rounded.RoundedCorner,
-                    subtitle = "开启后可调整键帽圆角大小",
+                    subtitle = "开启后调圆角大小",
                     checked = editable.cornerRadiusEnabled,
                     onCheckedChange = { enabled ->
                         applyChange { it.copy(cornerRadiusEnabled = enabled) }
@@ -810,12 +811,12 @@ fun ConfigEditorScreen(
 
                 CardDivider()
 
-                /* ---------- 描边 ---------- */
+                /* ---------- 键帽描边 ---------- */
 
                 SwitchItem(
-                    title = "描边",
+                    title = "键帽描边",
                     leadingIcon = Icons.Rounded.BorderStyle,
-                    subtitle = "在键帽外圈绘制一层轮廓，浅色背景下更清晰",
+                    subtitle = "沿键帽外框画一圈",
                     checked = editable.outline.enabled,
                     onCheckedChange = { enabled ->
                         applyChange { it.copy(outline = it.outline.copy(enabled = enabled)) }
@@ -824,13 +825,53 @@ fun ConfigEditorScreen(
 
                 if (editable.outline.enabled) {
                     SliderRow(
-                        label = "描边宽度",
+                        label = "键帽描边宽度",
                         value = editable.outline.width,
                         valueRange = 0.5f..5f,
                         steps = 8,
                         display = "%.1f dp".format(editable.outline.width),
                         onValueChange = { value ->
                             applyChange { it.copy(outline = it.outline.copy(width = value)) }
+                        },
+                    )
+                }
+
+                /*
+                 * ---------- 文字描边 ----------
+                 *
+                 * ⚠️ 与上面的「键帽描边」**并列**、紧挨着放：
+                 * 两者可操作项完全对称（开关 + 宽度 + 两套颜色 + 两套不透明度），
+                 * 分开放会让用户以为它们是一回是的两个阶段。
+                 *
+                 * ⚠️ 它也不是「文字阴影」：阴影可模糊可偏移，描边贴着字形。
+                 */
+
+                /* ⚠️ 缝：两个开关是**并列的两个分段**，不是同一条 */
+                CardDivider()
+
+                SwitchItem(
+                    title = "文字描边",
+                    leadingIcon = Icons.Rounded.BorderColor,
+                    subtitle = "沿字形画一圈",
+                    checked = editable.textOutline.enabled,
+                    onCheckedChange = { enabled ->
+                        applyChange {
+                            it.copy(textOutline = it.textOutline.copy(enabled = enabled))
+                        }
+                    },
+                )
+
+                if (editable.textOutline.enabled) {
+                    SliderRow(
+                        label = "文字描边宽度",
+                        value = editable.textOutline.width,
+                        valueRange = TextOutline.WIDTH_MIN..TextOutline.WIDTH_MAX,
+                        steps = 8,
+                        display = "%.1f dp".format(editable.textOutline.width),
+                        onValueChange = { value ->
+                            applyChange {
+                                it.copy(textOutline = it.textOutline.copy(width = value))
+                            }
                         },
                     )
                 }
@@ -842,7 +883,7 @@ fun ConfigEditorScreen(
                 SwitchItem(
                     title = "文字阴影",
                     leadingIcon = Icons.Rounded.FormatColorText,
-                    subtitle = "给文字加一层影子，在花哨的背景上更易读",
+                    subtitle = "文字下方投影",
                     checked = editable.shadow.enabled,
                     onCheckedChange = { enabled ->
                         applyChange { it.copy(shadow = it.shadow.copy(enabled = enabled)) }
@@ -921,6 +962,8 @@ fun ConfigEditorScreen(
                     title = "自定义字体",
                     leadingIcon = Icons.Rounded.FontDownload,
                     subtitle = FontRegistry.displayNameOf(editable.fontId),
+                    /* ⚠️ 副标题是**当前字体名**（事实），不是功能解释 —— 永远显示 */
+                    essential = true,
                     onClick = { showFontPicker = true },
                 )
 
@@ -946,6 +989,8 @@ fun ConfigEditorScreen(
                     } else {
                         FontRegistry.displayNameOf(editable.bitmapFontId)
                     },
+                    /* ⚠️ 同上：显示的是当前选中的字体，属于事实 */
+                    essential = true,
                     onClick = { showBitmapFontPicker = true },
                 )
             }
@@ -1003,7 +1048,7 @@ fun ConfigEditorScreen(
 
                 if (editable.outline.enabled) {
                     HexColorRow(
-                        label = "描边（未按下）",
+                        label = "键帽描边（未按下）",
                         value = editable.colors.outlineUp,
                         alphaPercent = editable.opacity.outlineUp,
                         onValueChange = { color ->
@@ -1014,7 +1059,7 @@ fun ConfigEditorScreen(
                         },
                     )
                     HexColorRow(
-                        label = "描边（按下）",
+                        label = "键帽描边（按下）",
                         value = editable.colors.outlineDown,
                         alphaPercent = editable.opacity.outlineDown,
                         onValueChange = { color ->
@@ -1022,6 +1067,37 @@ fun ConfigEditorScreen(
                         },
                         onAlphaChange = { v ->
                             applyChange { it.copy(opacity = it.opacity.copy(outlineDown = v)) }
+                        },
+                    )
+                }
+
+                /*
+                 * 文字描边颜色：紧跟在键帽描边后面（两者并列）。
+                 * 不透明度走同一个 `HexColorRow` 的 alpha 输入，语义与其它项一致。
+                 */
+                if (editable.textOutline.enabled) {
+                    HexColorRow(
+                        label = "文字描边（未按下）",
+                        value = editable.colors.textOutlineUp,
+                        alphaPercent = editable.opacity.textOutlineUp,
+                        onValueChange = { color ->
+                            applyChange { it.copy(colors = it.colors.copy(textOutlineUp = color)) }
+                        },
+                        onAlphaChange = { v ->
+                            applyChange { it.copy(opacity = it.opacity.copy(textOutlineUp = v)) }
+                        },
+                    )
+                    HexColorRow(
+                        label = "文字描边（按下）",
+                        value = editable.colors.textOutlineDown,
+                        alphaPercent = editable.opacity.textOutlineDown,
+                        onValueChange = { color ->
+                            applyChange {
+                                it.copy(colors = it.colors.copy(textOutlineDown = color))
+                            }
+                        },
+                        onAlphaChange = { v ->
+                            applyChange { it.copy(opacity = it.opacity.copy(textOutlineDown = v)) }
                         },
                     )
                 }
@@ -1054,7 +1130,7 @@ fun ConfigEditorScreen(
         }
 
         item {
-            SectionHint(text = "颜色只填 6 位十六进制（例如 FF8800），不透明度用下面的滑块单独调整。")
+            SectionHint(text = "6 位十六进制，不透明度用滑块")
         }
 
         } // ← 折叠结束：颜色
@@ -1135,7 +1211,7 @@ fun ConfigEditorScreen(
                     CardDivider()
 
                     SliderRow(
-                        label = "描边（未按下）",
+                        label = "键帽描边（未按下）",
                         value = editable.opacity.outlineUp.toFloat(),
                         valueRange = 0f..100f,
                         steps = 19,
@@ -1148,13 +1224,46 @@ fun ConfigEditorScreen(
                     CardDivider()
 
                     SliderRow(
-                        label = "描边（按下）",
+                        label = "键帽描边（按下）",
                         value = editable.opacity.outlineDown.toFloat(),
                         valueRange = 0f..100f,
                         steps = 19,
                         display = "${editable.opacity.outlineDown}%",
                         onValueChange = { value ->
                             applyChange { it.copy(opacity = it.opacity.copy(outlineDown = value.toInt())) }
+                        },
+                    )
+                }
+
+                /* 文字描边不透明度：紧跟键帽描边，顺序与颜色分区一致 */
+                if (editable.textOutline.enabled) {
+                    CardDivider()
+
+                    SliderRow(
+                        label = "文字描边（未按下）",
+                        value = editable.opacity.textOutlineUp.toFloat(),
+                        valueRange = 0f..100f,
+                        steps = 19,
+                        display = "${editable.opacity.textOutlineUp}%",
+                        onValueChange = { value ->
+                            applyChange {
+                                it.copy(opacity = it.opacity.copy(textOutlineUp = value.toInt()))
+                            }
+                        },
+                    )
+
+                    CardDivider()
+
+                    SliderRow(
+                        label = "文字描边（按下）",
+                        value = editable.opacity.textOutlineDown.toFloat(),
+                        valueRange = 0f..100f,
+                        steps = 19,
+                        display = "${editable.opacity.textOutlineDown}%",
+                        onValueChange = { value ->
+                            applyChange {
+                                it.copy(opacity = it.opacity.copy(textOutlineDown = value.toInt()))
+                            }
                         },
                     )
                 }
@@ -1285,14 +1394,14 @@ fun ConfigEditorScreen(
                      * | 键盘 | Shift | 「显示 Shift 键」 |
                      *
                      * ⚠️ 手柄的布局用的是键盘布局，但键位映射换过了
-                     * （见 `gamepad2KeyMappings`）—— 标题不跟着变的话，
+                     * （见 `gamepadKeyMappings`）—— 标题不跟着变的话，
                      * 手柄用户会看到一个"显示 Shift 键"的开关，
                      * 而悬浮窗上那个位置明明写着 B，没人能猜到那是一回事。
                      *
                      * ⚠️ 触屏**不跟着变** —— 用户明确要求"触屏样式的行为栏
                      * 跟键盘样式做一样，符合审美"，而触屏里这个槽位就是 Shift。
                      */
-                    title = if (editable.styleId == StyleId.GAMEPAD2) {
+                    title = if (editable.styleId == StyleId.GAMEPAD) {
                         "显示 B 键"
                     } else {
                         "显示 Shift 键"
@@ -1309,7 +1418,7 @@ fun ConfigEditorScreen(
                      * ⚠️ **只有手柄样式**叫「显示扳机键」。
                      *
                      * 手柄那边 `LMB` / `RMB` 这两个槽位在**屏幕上就是
-                     * LT / RT**（见 `gamepad2KeyMappings`:"左边是 LT、右边是 RT"）——
+                     * LT / RT**（见 `gamepadKeyMappings`:"左边是 LT、右边是 RT"）——
                      * 所以标题该叫「显示扳机键」。用户的原话:
                      *
                      * > **手柄样式**的行为栏，应该把「显示鼠标按键」改为
@@ -1327,10 +1436,16 @@ fun ConfigEditorScreen(
                      * 它压根不叫 LT/RT，所以也不该叫「扳机键」。
                      *
                      * ⚠️ 判据从 `usesJoystickLayout`（触屏也算）改成
-                     * **`styleId == StyleId.GAMEPAD2`** —— 与「显示 B 键」
+                     * **`styleId == StyleId.GAMEPAD`** —— 与「显示 B 键」
                      * 那个判据一致（它也只给手柄）。
                      */
-                    title = if (editable.styleId == StyleId.GAMEPAD2) {
+                    /* ⚠️ 与其它 SwitchItem 一致：左侧必须有图标（用户反馈这两个漏了） */
+                    leadingIcon = if (editable.styleId == StyleId.GAMEPAD) {
+                        Icons.Rounded.SportsEsports
+                    } else {
+                        Icons.Rounded.Mouse
+                    },
+                    title = if (editable.styleId == StyleId.GAMEPAD) {
                         "显示扳机键"
                     } else {
                         "显示鼠标按键"
@@ -1375,7 +1490,7 @@ fun ConfigEditorScreen(
                  *
                  * | 版本 | 错在哪 |
                  * |---|---|
-                 * | 第一版 | 判据 `!= GAMEPAD2` —— 触屏有了开关，但它绑在**多余**的 SPACE 槽位上（触屏当时拿 A 当 Space） |
+                 * | 第一版 | 判据 `!= GAMEPAD` —— 触屏有了开关，但它绑在**多余**的 SPACE 槽位上（触屏当时拿 A 当 Space） |
                  * | 第二版 | 判据 `== KEYSTROKES` —— ⚠️ **把触屏直接排除了**，开关**消失**（用户当场发现） |
                  *
                  * ⚠️ 现在的前提已经修好:触屏**改用 `SPACE` 槽位**当 Space
@@ -1385,11 +1500,11 @@ fun ConfigEditorScreen(
                  * ⚠️ 手柄仍然没有这两个开关:它拿 `A_BUTTON` 当空格位、
                  * 显示 "A"，那个槽位有自己的「显示 A 键」/「A 键置顶」。
                  */
-                if (editable.styleId != StyleId.GAMEPAD2) {
+                if (editable.styleId != StyleId.GAMEPAD) {
                     SwitchItem(
                         title = "显示 SPACE 键",
                     leadingIcon = Icons.Rounded.SpaceBar,
-                        subtitle = "独占一行，横跨两列",
+                        subtitle = "独占一行",
                         checked = editable.showSpaceKey,
                         onCheckedChange = { enabled ->
                             applyChange { it.copy(showSpaceKey = enabled) }
@@ -1401,7 +1516,7 @@ fun ConfigEditorScreen(
                     SwitchItem(
                         title = "SPACE 键置顶",
                     leadingIcon = Icons.Rounded.VerticalAlignTop,
-                        subtitle = "把空格挪到 WASD 上方，其余键整体下移一行",
+                        subtitle = "挪到 WASD 上方",
                         checked = editable.spaceKeyOnTop,
                         /* 不显示空格时"置顶"没有意义（与 A 键置顶同一个道理） */
                         enabled = editable.showSpaceKey,
@@ -1420,14 +1535,14 @@ fun ConfigEditorScreen(
                  * 触屏样式里不应该存在"。
                  *
                  * ⚠️ 所以判据从 `usesJoystickLayout` 改成
-                 * **`styleId == StyleId.GAMEPAD2`** —— 触屏虽然槽位布局
+                 * **`styleId == StyleId.GAMEPAD`** —— 触屏虽然槽位布局
                  * 与手柄一样，但它**没有** A / LB / RB 这几个键。
                  */
-                if (editable.styleId == StyleId.GAMEPAD2) {
+                if (editable.styleId == StyleId.GAMEPAD) {
                     SwitchItem(
                         title = "显示肩键",
                     leadingIcon = Icons.Rounded.SportsEsports,
-                        subtitle = "LB / RB，显示在 LT / RT 那一行下面",
+                        subtitle = "LB / RB，在 LT / RT 下方",
                         checked = editable.showShoulderButtons,
                         onCheckedChange = { enabled ->
                             applyChange { it.copy(showShoulderButtons = enabled) }
@@ -1439,7 +1554,7 @@ fun ConfigEditorScreen(
                     SwitchItem(
                         title = "显示 A 键",
                     leadingIcon = Icons.Rounded.TouchApp,
-                        subtitle = "独占一行，横跨两列",
+                        subtitle = "独占一行",
                         checked = editable.showAButton,
                         onCheckedChange = { enabled ->
                             applyChange { it.copy(showAButton = enabled) }
@@ -1451,7 +1566,7 @@ fun ConfigEditorScreen(
                     SwitchItem(
                         title = "A 键置顶",
                     leadingIcon = Icons.Rounded.VerticalAlignTop,
-                        subtitle = "把 A 键那一行提到摇杆正下方（LT / RT 之上）",
+                        subtitle = "提到摇杆正下方",
                         checked = editable.aButtonOnTop,
                         /* 不显示 A 键时"置顶"没有意义 */
                         enabled = editable.showAButton,
@@ -1480,7 +1595,7 @@ fun ConfigEditorScreen(
                     SwitchItem(
                         title = "摇杆互换",
                     leadingIcon = Icons.Rounded.SwapHoriz,
-                        subtitle = "左右两个摇杆对调显示的数据",
+                        subtitle = "左右摇杆对调",
                         checked = editable.swapSticks,
                         onCheckedChange = { enabled ->
                             applyChange { it.copy(swapSticks = enabled) }
@@ -1490,134 +1605,22 @@ fun ConfigEditorScreen(
                     CardDivider()
                 }
 
-                SwitchItem(
-                    title = "显示 CPS",
-                    leadingIcon = Icons.Rounded.Speed,
-                    /*
-                     * ⚠️ **只有手柄样式**说「在 LT / RT 上……扳机次数」。
-                     *
-                     * ⚠️ 手柄那边 `LMB` / `RMB` 两个槽位在屏幕上就是
-                     * LT / RT，所以说"扳机"才对。
-                     *
-                     * ⚠️⚠️ **触屏仍然是「在鼠标键位旁显示每秒点击次数」**
-                     * （用户指出来的）—— 它的默认键位文字按用户的要求
-                     * 就是 **LMB / RMB**（见 `touchingKeyMappings`），
-                     * 压根不叫 LT/RT，所以也不该说"扳机"。
-                     *
-                     * ⚠️ 判据从 `usesJoystickLayout`（触屏也算）改成
-                     * **`styleId == StyleId.GAMEPAD2`** —— 与上面
-                     * 「显示扳机键」那一处**同一个判据**，两处必须一致。
-                     */
-                    subtitle = if (editable.styleId == StyleId.GAMEPAD2) {
-                        "在 LT / RT 上显示每秒扳机次数"
-                    } else {
-                        "在鼠标键位旁显示每秒点击次数"
-                    },
-                    checked = editable.mouseCpsEnabled,
-                    /*
-                     * ⚠️ **不再**用 `showMouseButtons` 做前置条件。
-                     *
-                     * 手柄样式的 LT/RT 也计数 CPS，而它的"显示鼠标按键"
-                     * 概念不同（槽位显示的是 LT/RT 的名字）——
-                     * 拿它当门槛会让手柄样式里 CPS 开关**点不动**。
-                     */
-                    onCheckedChange = { enabled -> applyChange { it.copy(mouseCpsEnabled = enabled) } },
-                )
-
-                if (editable.mouseCpsEnabled) {
-                    CardDivider()
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "CPS 显示模式",
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-
-                        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                            /*
-                             * ============================================================
-                             * ⚠️ 界面上只有**两个**模式，但内部编号是 `1` 与 `3`
-                             * ============================================================
-                             * 用户的原话:"干脆把 cps 模式 2 删掉吧，太多组件也不好
-                             * 安排，就留模式 1 和 3 就好了，模式 3 替代原来模式 2
-                             * 的位置，也就是原来的分段按钮，现在只保留模式 1、模式 2，
-                             * 但是模式 2 其实是现在的模式 3"。
-                             *
-                             * ⚠️ **不动内部编号**是有意的:`mouseCpsMode` 是
-                             * **持久化字段**，把 3 改成 2 会让所有老配置的模式
-                             * 静默变掉。所以只改**界面**（按钮数量与文字）。
-                             *
-                             * 老配置里存着 `2` 的会在**解码时迁移成 `3`**
-                             * （见 `JsonConfigCodec`）—— 否则它落在空模式上，
-                             * 表现就是"CPS 打开了但什么都不显示"。
-                             */
-                            val labels = listOf("模式 1", "模式 2")
-                            val modes = listOf(1, 3)
-
-                            labels.forEachIndexed { index, label ->
-                                SegmentedButton(
-                                    selected = editable.mouseCpsMode == modes[index],
-                                    onClick = {
-                                        applyChange { it.copy(mouseCpsMode = modes[index]) }
-                                    },
-                                    shape = SegmentedButtonDefaults.itemShape(
-                                        index = index,
-                                        count = labels.size,
-                                    ),
-                                ) {
-                                    Text(label)
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(6.dp))
-
-                        Text(
-                            text = when (editable.mouseCpsMode) {
-                                1 -> "CPS 直接跟在键面文字后面，数值为 0 时不显示"
-                                else -> "CPS 显示在键内部第二行（键会变高一点）"
-                            },
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        /*
-                         * CPS 文本模板。
-                         *
-                         * 模式 1 与其它模式的模板**分开**：模式 1 的 CPS 接在主文字后面，
-                         * 为 0 时要整段消失，因此用不同的占位符 `(cps2)`，
-                         * 它展开时自带前导空格。
-                         */
-                        CpsTemplateField(
-                            value = if (editable.mouseCpsMode == 1) {
-                                editable.cpsTextTemplateMode1
-                            } else {
-                                editable.cpsTextTemplate
-                            },
-                            placeholder = if (editable.mouseCpsMode == 1) {
-                                DEFAULT_CPS_TEMPLATE_MODE1
-                            } else {
-                                DEFAULT_CPS_TEMPLATE
-                            },
-                            hint = if (editable.mouseCpsMode == 1) {
-                                "用 (cps2) 表示数值；为 0 时整段不显示，" +
-                                    "占位符自带一个空格，想贴着写就把它删掉"
-                            } else {
-                                "用 (cps) 表示数值，其余文字原样显示，" +
-                                    "例如 CPS: (cps) 或 (cps) CPS"
-                            },
-                            onValueChange = { value ->
-                                if (editable.mouseCpsMode == 1) {
-                                    applyChange { it.copy(cpsTextTemplateMode1 = value) }
-                                } else {
-                                    applyChange { it.copy(cpsTextTemplate = value) }
-                                }
-                            },
-                        )
-                    }
-                }
+                /*
+                 * ⚠️ **「显示 CPS」已删除**（2026-12-12，用户要求）
+                 *
+                 * 它与「键位映射里的 (cps) 占位符」**语义冲突**：
+                 * 一个说「开关打开就显示」，一个说「文字里写了占位符才显示」，
+                 * 两套规则叠加，用户根本分不清哪个说了算。
+                 *
+                 * 现在统一走**占位符**那一套（与自定义 Key 一致）：
+                 * 键位文字里写 `(cps)` 就显示，不写就不显示。
+                 * 这是 sth key 走向「高度自定义化」的一步 ——
+                 * 所有能力都收敛到「文字 + 占位符」这一个入口。
+                 *
+                 * ⚠️ 底层字段 mouseCpsEnabled / mouseCpsMode /
+                 * cpsTextTemplate* **保留**（配置格式兼容），
+                 * 但界面上不再提供入口。
+                 */
             }
         }
 
@@ -1711,13 +1714,8 @@ fun ConfigEditorScreen(
         }
 
         item {
-            SectionHint(
-                text = "正值是往右、往下，用来微调图片字体的文字位置。" +
-                    "用它把文字挪到合适的位置。范围与自定义 Key 的文字偏移一致，" +
-                    "所以两者之间互相转换时位置不会跑偏。\n\n" +
-                    "个别键如果和别的不一样（比如空格显示的是非 ASCII 横线、" +
-                    "走的不是图片字体），用「单独调整每个键」逐个修。",
-            )
+            /* 精简：只留"往哪偏"，原理与兼容说明删掉 */
+            SectionHint(text = "正值往右、往下")
         }
 
         } // ← 折叠结束：文字偏移
@@ -1785,12 +1783,8 @@ fun ConfigEditorScreen(
         }
 
         item {
-            SectionHint(
-                text = "百分比相对字号，改字号后不用重调。\n\n" +
-                    "行间距收紧有下限（不会把两行压在一起）；" +
-                    "字间距可以收成负值 —— 有些字体的字形自带较宽的左侧留白，" +
-                    "需要收回来才好看。",
-            )
+            /* 精简：只留"百分比相对字号"这一条关键信息，其余是原理与特例 */
+            SectionHint(text = "百分比相对字号")
         }
 
         } // ← 折叠结束：字间距与行间距
@@ -1843,12 +1837,8 @@ fun ConfigEditorScreen(
         }
 
         item {
-            SectionHint(
-                text = "这里只改每个位置显示的文字；显示哪些位置是固定的。" +
-                    "悬浮窗上显示哪些位置是固定的。" +
-                    "触屏不读物理按键，所以没有「绑定按键」这一项；" +
-                    "手指按哪里算操作轮盘由「触屏设置」里的**触摸区域**决定。",
-            )
+            /* 精简：只留"改什么、什么不改" */
+            SectionHint(text = "只改显示文字，位置固定")
         }
 
         } // ← 折叠结束：键位文字
@@ -1873,11 +1863,8 @@ fun ConfigEditorScreen(
         }
 
         item {
-            SectionHint(
-                text = "这里只改每个位置的显示文字与绑定的物理键。" +
-                    "和「绑定哪些物理键」。一个位置可以绑定多个键（例如 Shift 可同时绑左右 Shift）。" +
-                    "按键使用 Linux 输入事件码：W=17、A=30、空格=57。",
-            )
+            /* 精简：只留可以绑多个键这条真信息，Linux 码属于原理 */
+            SectionHint(text = "一个位置可以绑多个键")
         }
 
         } // ← 折叠结束：键位映射
@@ -2486,7 +2473,11 @@ private fun Live2DExpressionCard(
         KeySelectorDialog(
             title = "表情快捷键 · ${expressions.getOrNull(index) ?: ""}",
             initialCodes = settings.expressionBindings.firstOrNull { it.index == index }?.keys.orEmpty(),
-            hint = "按一下要绑定的键，或在下面的列表里勾选。",
+            /*
+             * ⚠️ 不再传 `hint`（2026-12-12）：原来是"按一下要绑定的键，
+             * 或在下面的列表里勾选。"—— 采集框占位已改成「采集区域」，
+             * 列表就摆在下面，这句话没有任何新信息。
+             */
             allowCombos = false,
             allowStickDirections = false,
             onDismiss = { editingIndex = null },
@@ -2512,30 +2503,6 @@ private fun setExpressionBinding(
     applyChange { it.copy(live2d = it.live2d.copy(expressionBindings = sorted)) }
 }
 
-/**
- * CPS 文本模板输入框。
- *
- * 占位符是普通文字（可以删、可以挪位置），因为玩家习惯不同：
- * 有人要 `CPS: (cps)`，有人要 `(cps) CPS`。
- * 因此这里**不做**"占位符不可删除"的限制。
- */
-@Composable
-private fun CpsTemplateField(
-    value: String,
-    placeholder: String,
-    hint: String,
-    onValueChange: (String) -> Unit,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        singleLine = true,
-        label = { Text("CPS 文本") },
-        placeholder = { Text(placeholder) },
-        supportingText = { Text(hint) },
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
 
 /**
  * 自定义 Key 样式的分区。
@@ -2672,10 +2639,8 @@ private fun LazyListScope.customKeyStyleSections(
     }
 
     item {
-        SectionHint(
-            text = "在编辑器里摆按键与文本：X/Y 定位、逐个调外观。" +
-                "编辑过程中不会改动配置，点保存才写入。",
-        )
+        /* 精简：只留"点保存才写入"这条关键约束 */
+        SectionHint(text = "点保存才写入配置")
     }
 
     /*

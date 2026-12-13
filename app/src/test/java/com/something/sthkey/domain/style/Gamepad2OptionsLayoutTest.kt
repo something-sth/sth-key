@@ -31,7 +31,7 @@ class Gamepad2OptionsLayoutTest {
     ) = KeyStrokesConfig(
         id = "test-gamepad2",
         name = "测试",
-        styleId = StyleId.GAMEPAD2,
+        styleId = StyleId.GAMEPAD,
         showAButton = showA,
         aButtonOnTop = aOnTop,
         showShoulderButtons = shoulders,

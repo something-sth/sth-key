@@ -231,6 +231,13 @@ class CustomLayoutDraft(initial: CustomLayoutSettings) {
      */
 
     /** 添加组件（一步） */
+    /*
+     * 添加组件（一步）。
+     *
+     * ⚠️ **追加到末尾**（2026-12-13 图层功能）：字段顺序约定"靠前 = 图层低"，
+     * 所以末尾 = **图层最高**。图层面板是反转显示的，新组件就出现在列表**最上面** ——
+     * "新建的东西在最上层"符合直觉。
+     */
     fun add(component: CustomComponent) = commit { settings ->
         settings.copy(components = settings.components + component)
     }

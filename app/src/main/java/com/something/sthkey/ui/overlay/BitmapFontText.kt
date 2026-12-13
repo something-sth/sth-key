@@ -1,6 +1,7 @@
 package com.something.sthkey.ui.overlay
 
 import androidx.compose.foundation.Canvas
+import com.something.sthkey.core.log.AppLog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -94,6 +95,23 @@ fun BitmapFontText(
     offsetXPx: Float = 0f,
     offsetYPx: Float = 0f,
     /**
+     * **文字描边**宽度（像素）；0 表示不画描边。
+     *
+     * ============================================================
+     * 与阴影是两件不同的事
+     * ============================================================
+     * 阴影可模糊、可偏移；描边贴着字形、不模糊不偏移。
+     * 实现是"实心剪影在圆周 8 方向各偏移一遍"（与 [drawShadow] 同一套路），
+     * 开销可控。
+     *
+     * ⚠️ 位图字形本身是**实心墨迹**，没有矢量字那种笔画缝隙，
+     * 直接叠 8 份偏移剪影就是一圈干净的轮廓。
+     * ⚠️ 抠洞层（[asSolidMask]）不画描边 —— 见 [Canvas] 里的说明。
+     */
+    outlineWidthPx: Float = 0f,
+    /** 文字描边颜色；`null` 或全透明表示不画 */
+    outlineColor: Color? = null,
+    /**
      * 逐行的**额外字号百分比**（100 = 与 [fontSize] 一样大）；空 = 所有行同号。
      *
      * ============================================================
@@ -140,6 +158,15 @@ fun BitmapFontText(
     if (text.isEmpty()) return
 
     val density = LocalDensity.current
+    /*
+     * ⚠️ 只有 **Sp 单位**能 `toPx()`：`Unspecified` / `Em` 会抛
+     * `Only Sp can convert to Px`。调用方理论上都传 sp，但这里挡一道 ——
+     * 崩在绘制阶段的报错完全指不到调用方，排查成本极高。
+     */
+    if (!fontSize.isSp) {
+        AppLog.w("BitmapFont", "字号不是 sp 单位（$fontSize），跳过绘制")
+        return
+    }
     val fontSizePx = with(density) { fontSize.toPx() }
     if (fontSizePx <= 0f) return
 
@@ -166,6 +193,21 @@ fun BitmapFontText(
         val originX = (size.width - layout.widthPx) / 2f
         val originY = (size.height - layout.heightPx) / 2f
         val origin = Offset(originX, originY)
+
+        /*
+         * 文字描边画在**最底层**：先描边 → 再阴影 → 最后正文。
+         *
+         * ⚠️ 描边必须在阴影之前画：反过来的话阴影会把描边外侧压暗，
+         * 描边看起来像"糊了一圈"。
+         *
+         * ⚠️ 抠洞层（`asSolidMask`）不画描边 —— 那一层只取覆盖率去擦除，
+         * 带上描边会把擦除范围扩大一圈，阴影会从字形边缘透出来。
+         */
+        if (!asSolidMask && outlineWidthPx > 0f && outlineColor != null &&
+            outlineColor.alpha > 0f
+        ) {
+            drawOutline(layout, loaded, origin, outlineColor, outlineWidthPx, offsetXPx, offsetYPx)
+        }
 
         if (shadowColor != null && shadowColor.alpha > 0f) {
             drawShadow(layout, loaded, origin, shadowColor, shadowBlurPx, asSolidMask, offsetXPx, offsetYPx)
@@ -701,6 +743,46 @@ private fun DrawScope.drawShadow(
             origin = Offset(origin.x + ox + textOffsetXPx, origin.y + oy + textOffsetYPx),
             color = shadowColor.copy(alpha = shadowColor.alpha / 2f),
             asSolidMask = asSolidMask,
+        )
+    }
+}
+
+/**
+ * 文字描边（位图字体）。
+ *
+ * ============================================================
+ * ⚠️ 2026-12-12：从"8 个方向"改成**逐圈 1px 的全覆盖**
+ * ============================================================
+ * 位图字形是贴图，没有矢量轮廓，用不了 `Paint.Style.STROKE`，
+ * 只能用"偏移副本堆叠"来近似。但**副本怎么摆**决定观感：
+ *
+ * | 摆法 | 效果 |
+ * |---|---|
+ * | 8 个方向、偏移 = 宽度（第一版） | 宽度一大就出现 **8 段缝隙**（用户："割裂"） |
+ * | **每 1px 一圈 × 8 方向**（现在） | 任意宽度都连续，边缘只差 1px 台阶 |
+ *
+ * 偏移序列由 [bitmapOutlineOffsets] 生成（纯函数，可单测）。
+ *
+ * ⚠️ 必须用 `asSolidMask = true` 画**实心剪影**：描边要的是整块轮廓，
+ * 按字形原色画的话渐变色形的浅色部分会透光，轮廓就断了。
+ * ⚠️ 描边层**不降不透明度**：阴影那 8 层 `/2` 是为了柔光，描边要实心。
+ */
+private fun DrawScope.drawOutline(
+    layout: BitmapTextLayout,
+    font: BitmapFontStore.BitmapFont,
+    origin: Offset,
+    outlineColor: Color,
+    widthPx: Float,
+    textOffsetXPx: Float = 0f,
+    textOffsetYPx: Float = 0f,
+) {
+    bitmapOutlineOffsets(widthPx).forEach { (ox, oy) ->
+        drawLayout(
+            layout = layout,
+            font = font,
+            origin = Offset(origin.x + ox + textOffsetXPx, origin.y + oy + textOffsetYPx),
+            color = outlineColor,
+            asSolidMask = true,
         )
     }
 }

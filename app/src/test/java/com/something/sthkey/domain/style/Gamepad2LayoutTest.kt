@@ -57,7 +57,7 @@ class Gamepad2LayoutTest {
 
     private fun keyboard() = config(StyleId.KEYSTROKES)
 
-    private fun gamepad2() = config(StyleId.GAMEPAD2)
+    private fun gamepad2() = config(StyleId.GAMEPAD)
 
     /* ============================================================
      * 键盘样式：一个字都没变（回归）
@@ -252,7 +252,7 @@ class Gamepad2LayoutTest {
      * 即把 LT/RT 的**高度**改成与 `A` 一样。
      *
      * ⚠️ 用户说的 "A" **就是空格那个槽位**（`SPACE`）——
-     * 它的显示文字被 `gamepad2KeyMappings` 设成了 `"A"`。
+     * 它的显示文字被 `gamepadKeyMappings` 设成了 `"A"`。
      * 他原话"反正A不变就是了"也是这个意思。
      */
     @Test
@@ -309,11 +309,12 @@ class Gamepad2LayoutTest {
     @Test
     fun `usesJoystickLayout 只看样式`() {
         assertTrue(KeyLayout.usesJoystickLayout(gamepad2()))
-        assertFalse(KeyLayout.usesJoystickLayout(keyboard()))
-        assertFalse(
-            "gamepad1 是另一套布局（两摇杆 + 方向键 + YXAB），不走这条",
-            KeyLayout.usesJoystickLayout(config(StyleId.GAMEPAD1)),
+        assertTrue(
+            "触屏与手柄共用同一套摇杆槽位布局",
+            KeyLayout.usesJoystickLayout(config(StyleId.TOUCHING)),
         )
+        assertFalse(KeyLayout.usesJoystickLayout(keyboard()))
         assertFalse(KeyLayout.usesJoystickLayout(config(StyleId.CUSTOM_KEY)))
+        assertFalse(KeyLayout.usesJoystickLayout(config(StyleId.KEYBOARD_CAT)))
     }
 }

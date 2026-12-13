@@ -58,7 +58,16 @@ fun KeyBindingSetDialog(
         KeySelectorDialog(
             title = title,
             initialCodes = emptyList(),
-            hint = "按键、扳机、摇杆方向都可以直接按/推；也可以从下面的列表里勾选。",
+            /*
+             * ⚠️ 不再传 `hint`（2026-12-12，用户要求）。
+             *
+             * 原来是"按键、扳机、摇杆方向都可以直接按/推；也可以从下面的列表里勾选。"——
+             * 纯废话：采集框已经把"这里能按"说清楚了，列表就摆在下面，
+             * 用户看到的不是"能不能"，而是"怎么用"。
+             *
+             * 采集区域自己的占位文案已经改成「采集区域」，
+             * 说明这块区域是干嘛的就够了。
+             */
             allowCombos = true,
             allowStickDirections = true,
             onDismiss = { selecting = false },

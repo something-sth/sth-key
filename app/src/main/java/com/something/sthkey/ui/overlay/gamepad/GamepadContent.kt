@@ -1,6 +1,7 @@
 package com.something.sthkey.ui.overlay.gamepad
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -11,12 +12,12 @@ import com.something.sthkey.domain.style.KeyLayout
 import com.something.sthkey.ui.overlay.OverlayKeySlot
 
 /**
- * 「手柄（标准）」样式（gamepad2）。
+ * 手柄样式（StyleId.GAMEPAD，原 gamepad2）。
  *
  * ============================================================
  * ⚠️ 它就是**键盘样式的布局**，只换掉了一块
  * ============================================================
- * | | 键盘样式 | gamepad2 |
+ * | | 键盘样式 | 手柄 |
  * |---|---|---|
  * | WASD 那块 | 四个键 | **一个左摇杆**（方形，与那块同级大小） |
  * | 鼠标键行 | 一样 | 一样（键位映射的**默认值**换成手柄键） |
@@ -24,7 +25,7 @@ import com.something.sthkey.ui.overlay.OverlayKeySlot
  * | 字号 / 描边 / 圆角 / 按下动画 | 一样 | 一样 |
  *
  * 所以这里**不自己算布局** —— 位置全部从 [KeyLayout.keys] 取，
- * 而那个函数在 gamepad2 下会把 WASD 换成一个
+ * 而那个函数在 gamepad 下会把 WASD 换成一个
  * [KeyLayout.Id.JOYSTICK_LEFT] 槽位。
  *
  * 好处是下面几行（鼠标键、空格、Shift）的 `topY`
@@ -36,19 +37,19 @@ import com.something.sthkey.ui.overlay.OverlayKeySlot
  * "两个样式看起来不一样"，很难说清哪个才对。
  *
  * ============================================================
- * ⚠️ 与 gamepad1 的关系
+ * 2026-12-12：`gamepad1` 已删除
  * ============================================================
- * 两者是**并列的预设**，没有优劣:
+ * 原来这里有一段"与 gamepad1 的关系"说明：那套布局（两个大圆摇杆 +
+ * 方向键 + YXAB）连同 `Gamepad1Content` / `GamepadLayout` / `GamepadHeights`
+ * 一起删掉了（用户："历史遗留，早就想删了"）。
+ * 唯一保留下来的遗产是摇杆的比例标定值，已挪到 `JoystickSpec`。
  *
- * - `gamepad1`：两个摇杆 + 方向键 + YXAB（手柄本来的样子）
- * - `gamepad2`：键盘布局 + 摇杆（"用手柄玩键鼠游戏"的样子）
- *
- * ⚠️ gamepad2 **目前只有左摇杆**。加右摇杆时要回到
+ * ⚠️ 手柄 **目前只有左摇杆**。加右摇杆时要回到
  * [KeyLayout.keys] 里再挤一块位置出来（与左摇杆同一行还有空间），
  * 而不是在这里硬画一个 —— 那样窗口尺寸又会对不上。
  */
 @Composable
-fun Gamepad2Content(
+fun GamepadContent(
     config: KeyStrokesConfig,
     sticks: StickState,
     pressedCodes: Set<Int>,
@@ -120,3 +121,33 @@ fun Gamepad2Content(
         }
     }
 }
+
+/**
+ * 把**基础坐标**换算成 dp 偏移。
+ *
+ * ============================================================
+ * 为什么是一个扩展函数、而不是每处各写一遍 `(x * scale).dp`
+ * ============================================================
+ * 摇杆、触屏摇杆、自定义 Key 里的摇杆都用它。三处各写一遍的话，
+ * 只要有一处漏乘 `scale`，那个摇杆就会在缩放时"跟别的东西不同步" ——
+ * 而这种错在小缩放下几乎看不出来。
+ *
+ * | 量 | 含义 |
+ * |---|---|
+ * | [left] / [top] | **基础坐标**（与 `KeyLayout` 的常量同一套） |
+ * | [scale] | `density * uiScale`，由调用方算好传进来 |
+ * | dp | Compose 的单位 |
+ *
+ * `基础像素 × scale = dp`。**不要**在这里再乘一次 density ——
+ * `scale` 里已经含了 density（见 `OverlayContent` 里那个 `factor`）。
+ *
+ * ⚠️ `offset` 定的是**左上角**，而布局常量给的多半是**中心点** ——
+ * 调用方要在外面减掉半个尺寸。那种错在单个组件上看不出来，
+ * 只有并排时才会发现"歪了一点"。
+ *
+ * 2026-12-12：从已删除的 `Gamepad1Content.kt` 挪到这里
+ * （三个调用方都还活着，函数必须留着）。
+ */
+@Composable
+internal fun Modifier.baseOffset(left: Float, top: Float, scale: Float): Modifier =
+    this.offset(x = (left * scale).dp, y = (top * scale).dp)

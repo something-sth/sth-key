@@ -24,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.something.sthkey.core.log.AppLog
 import com.something.sthkey.domain.config.JoystickStyle
-import com.something.sthkey.domain.style.GamepadLayout
 import com.something.sthkey.domain.style.KeyBox
 import com.something.sthkey.domain.style.StickGeometry
 import kotlin.math.abs
@@ -561,7 +560,7 @@ fun Joystick(
              *
              * ⚠️ 半径与偏移**必须成对算**:
              * `maxOffset` 是"帽中心能走多远"，它的取值前提是
-             * `帽半径 <= 半边长 - maxOffset`（见 `GamepadLayout` 的验算）。
+             * `帽半径 <= 半边长 - maxOffset`（见 `JoystickSpec` 的几何约束）。
              * 这里把帽半径乘上 `knobScale` 之后，那个前提就**可能不成立** ——
              * 所以 `maxOffset` 也要按同样的比例缩，
              * 否则用户把"摇杆帽缩放"调大之后，帽会**跑出底盘**。
@@ -778,7 +777,7 @@ private fun argbWithOpacity(argb: Int, opacity: Float): Color {
  *
  * | 样式 | 边长 | 来源 |
  * |---|---|---|
- * | `gamepad1` | 110 | `GamepadLayout.STICK_SIZE` |
+ * | 旧 `gamepad1`（已删除） | 110 | 标定基准 |
  * | `gamepad2` | 80 | 槽位宽度（= 一个键宽） |
  *
  * 但它们的**观感**必须一致 —— 拇指相对底盘多大、能推多远。
@@ -845,12 +844,39 @@ internal fun linearFollowAt(
 
 internal object JoystickSpec {
 
+    /*
+     * ============================================================
+     * 这两个比例从原来的 `gamepad1` 标定值推导而来
+     * ============================================================
+     * `gamepad1`（两个大圆摇杆 + 方向键 + YXAB）在 2026-12-12 已删除，
+     * 但它那套"边长 110 / 拇指 34 / 推程 38"的标定是**唯一**被真机验证过的
+     * 手感来源：拇指推到底时边缘刚好贴住底盘圆，不会跑出方框。
+     *
+     * 现在只剩一个手柄样式（边长 = 槽位宽度 = 一个键宽，约 80），
+     * 但比例仍然按那套标定推导，所以换了尺寸手感不变。
+     *
+     * ⚠️ 不要改成"感觉差不多"的随手数字：`travel + thumb/2 <= side/2`
+     * 是几何约束，破了就会看到"拇指跑出摇杆"。
+     */
+    /** 旧 gamepad1 的摇杆边长（标定基准） */
+    private const val CALIBRATION_STICK_SIZE = 110f
+
+    /** 旧 gamepad1 的拇指直径（标定基准） */
+    private const val CALIBRATION_THUMB_SIZE = 34f
+
+    /**
+     * 推程 = 半边长 - 拇指半径。
+     *
+     * 完整推导（为什么要扣拇指半径、为什么不取外接圆）见 `docs/joystick.md`。
+     */
+    private const val CALIBRATION_TRAVEL_RADIUS =
+        CALIBRATION_STICK_SIZE / 2f - CALIBRATION_THUMB_SIZE / 2f
+
     /** 用户拇指能推到的**最大距离**（占边长的比例） */
-    const val TRAVEL_RATIO =
-        GamepadLayout.STICK_TRAVEL_RADIUS / GamepadLayout.STICK_SIZE
+    const val TRAVEL_RATIO = CALIBRATION_TRAVEL_RADIUS / CALIBRATION_STICK_SIZE
 
     /** 拇指**直径**（占边长的比例） */
-    const val THUMB_RATIO = GamepadLayout.THUMB_SIZE / GamepadLayout.STICK_SIZE
+    const val THUMB_RATIO = CALIBRATION_THUMB_SIZE / CALIBRATION_STICK_SIZE
 
     /**
      * 按边长算出一份几何参数。

@@ -1,5 +1,16 @@
 package com.something.sthkey.ui.feature.announcement
 
+import androidx.compose.foundation.text.selection.DisableSelection
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.composed
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.graphics.Color
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -91,6 +102,18 @@ fun AnnouncementDialog(
 
     var remaining by remember { mutableStateOf(if (requireReading) READ_SECONDS else 0) }
 
+    /*
+     * 搜索关键词。
+     *
+     * ⚠️ 搜索框放在**滚动内容顶部**而不是常驻在标题下方（用户要求）：
+     * 常驻的搜索框在这种"读一次就走"的弹窗里很突兀，
+     * 而它与列表一起滚动、滚到下面就看不见 —— 这正说明它不是常驻控件。
+     */
+    var query by remember { mutableStateOf("") }
+
+    /* 过滤结果；空关键词时就是全部 */
+    val filtered = remember(query, releases) { releases.search(query) }
+
     LaunchedEffect(Unit) {
         while (remaining > 0) {
             delay(1000L)
@@ -109,6 +132,17 @@ fun AnnouncementDialog(
         title = { Text("${AppAnnouncement.APP_NAME} 更新公告") },
 
         text = {
+            /*
+             * ⚠️ **支持长按选中复制**（用户要求：像备忘录那样调系统光标）。
+             *
+             * `SelectionContainer` 必须在**滚动容器外面**：
+             * 包在里面的话，滚出可视区的部分不在选择树里，
+             * 选中跨越可视区边界就会断掉。
+             *
+             * ⚠️ 这里的 Column 不加 `fillMaxWidth`，因为外层的
+             * `VerticalScroll` 需要一个确定的高度约束，宽度由 AlertDialog 给。
+             */
+            SelectionContainer {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -120,6 +154,32 @@ fun AnnouncementDialog(
             ) {
                 /*
                  * ============================================================
+                 * 搜索
+                 * ============================================================
+                 * ⚠️ 用 `OutlinedTextField` 而不是 SearchBar 那类组件：
+                 * 后者自带一套展开/收起动画与全屏状态，对这种"窄弹窗内的
+                 * 一次性过滤"来说太重了。
+                 */
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("搜索公告内容", style = MaterialTheme.typography.bodySmall) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { query = "" }) {
+                                Icon(Icons.Default.Clear, contentDescription = "清空搜索")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodySmall,
+                    shape = RoundedCornerShape(10.dp),
+                )
+
+                /*
+                 * ============================================================
                  * 各版本公告:**全部做成折叠卡片**，最新的一版默认展开
                  * ============================================================
                  * ⚠️ 用户定的设计（2026-11-08）:
@@ -127,12 +187,29 @@ fun AnnouncementDialog(
                  * - 最新版也是卡片，只是默认展开 —— 这样"翻历史"与"看当前"是同一种操作;
                  * - 历史版本默认收起，避免一进来滚好几屏。
                  */
-                releases.forEach { item ->
-                    ReleaseCard(
-                        release = item,
-                        initiallyExpanded = item.version == release.version,
-                        isLatest = item.version == releases.first().version,
+                if (filtered.isEmpty()) {
+                    /*
+                     * 搜不到：**只替换列表区**，搜索框与页脚都留着 ——
+                     * 整块清空会让人以为页面挂了，而且搜索框没了就没法改关键词。
+                     */
+                    Text(
+                        text = "没有匹配的关键词",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 16.dp),
+                        textAlign = TextAlign.Center,
                     )
+                } else {
+                    filtered.forEach { item ->
+                        ReleaseCard(
+                            release = item,
+                            initiallyExpanded = item.version == release.version,
+                            isLatest = item.version == releases.first().version,
+                            highlight = query.trim().ifEmpty { null },
+                        )
+                    }
                 }
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -154,6 +231,7 @@ fun AnnouncementDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
                 )
+            }
             }
         },
 
@@ -195,6 +273,8 @@ private fun ReleaseBody(
      * 当前版本是直接铺开的，不加这一行就看不到更新时间（用户反馈）。
      */
     showDate: Boolean = false,
+    /** 搜索关键词；非空时正文里命中处会加底色（默认不传 = 不高亮） */
+    highlight: String? = null,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -208,13 +288,13 @@ private fun ReleaseBody(
             )
         }
         Text(
-            text = markdown(release.intro),
+            text = markdown(release.intro, highlight),
             style = MaterialTheme.typography.bodyMedium,
         )
 
         release.sections.forEach { section ->
             Text(
-                text = section.title,
+                text = section.title.asAnnotatedWithHighlight(highlight),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.padding(top = 8.dp),
@@ -222,7 +302,7 @@ private fun ReleaseBody(
 
             section.lines.forEach { line ->
                 Text(
-                    text = markdown("· $line"),
+                    text = markdown("· $line", highlight),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -243,57 +323,91 @@ private fun ReleaseCard(
     initiallyExpanded: Boolean = false,
     /** 是不是最新一版（表头会标「最新」） */
     isLatest: Boolean = false,
+    /**
+     * 搜索关键词。
+     *
+     * ⚠️ 搜索命中时**不强制展开**（用户要求）：
+     * 一律展开会把列表撑成好几屏，反而看不清"哪几版命中了"。
+     * 改为收起状态下把命中的那几行**摘要出来**（见 [MatchingLinesPreview]），
+     * 用户扫一眼就知道命中在哪，想看全文再自己展开。
+     */
+    highlight: String? = null,
 ) {
     var expanded by remember(release.version) { mutableStateOf(initiallyExpanded) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "v${release.version}",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.primary,
-            )
-            if (isLatest) {
-                Spacer(modifier = Modifier.width(6.dp))
-                /*
-                 * ⚠️ 用中文「最新」而不是英文 "Latest":
-                 * 整个界面都是中文，混一个英文标签反而更跳;
-                 * 而且这里宽度紧，中文两个字最省地方。
-                 */
+        DisableSelection {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    /*
+                     * ⚠️ 表头用 `clickable`（用户要求，要它的水波纹），
+                     * 并用 [DisableSelection] 把它**排除在选区之外**。
+                     *
+                     * 为什么这样可行：表头上只有版本号、体量与日期，没人需要复制；
+                     * 而正文在下面那个 `if (expanded)` 分支里，**不在** `DisableSelection` 内，
+                     * 仍然可以长按选中。
+                     *
+                     * 反过来说：如果拿掉 `DisableSelection`，`clickable` 会把长按消费掉，
+                     * 表头看起来"选中会闪一下光标却又弹出展开" —— 那种误触才是问题。
+                     */
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "最新",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                    text = "v${release.version}",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                if (isLatest) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    /*
+                     * ⚠️ 用中文「最新」而不是英文 "Latest":
+                     * 整个界面都是中文，混一个英文标签反而更跳;
+                     * 而且这里宽度紧，中文两个字最省地方。
+                     */
+                    Text(
+                        text = "最新",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
+                ScaleBadge(release.scale)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = release.date,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "收起" else "展开",
+                    tint = MaterialTheme.colorScheme.primary,
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = release.date,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(
-                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                contentDescription = if (expanded) "收起" else "展开",
-                tint = MaterialTheme.colorScheme.primary,
-            )
         }
 
         if (expanded) {
             Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 4.dp)) {
-                ReleaseBody(release)
+                ReleaseBody(release, highlight = highlight)
+            }
+        } else if (!highlight.isNullOrBlank()) {
+            /*
+             * 收起 + 搜索中：把命中的那几行摘要出来（点了照样能展开看全文）。
+             *
+             * ⚠️ 展开后**不显示**摘要 —— 正文里已经带着高亮了，
+             * 再重复一遍是废话。
+             */
+            Column(modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp)) {
+                MatchingLinesPreview(release = release, keyword = highlight)
             }
         }
     }
@@ -353,7 +467,45 @@ private fun LinkLine(
  * ⚠️ 未配对的 `**`（写错时）**原样保留**，不会把后面的文字吞掉 ——
  * 宁可显示成字面的星号，也不要整段消失。
  */
-private fun markdown(text: String): AnnotatedString = buildAnnotatedString {
+private fun markdown(text: String, highlight: String? = null): AnnotatedString {
+    val base = markdownBase(text)
+    if (highlight.isNullOrBlank()) return base
+    return base.highlightAll(highlight)
+}
+
+/**
+ * 在**已经解析好的**文本上叠加关键词底色（搜索结果高亮）。
+ *
+ * ⚠️ 必须在 markdown **之后**做：
+ * 先高亮再走 markdown 的话，`**` 标记会被当成普通字符一起命中，
+ * 区间就错位了。
+ *
+ * ⚠️ 用**背景色**而不是改字色：正文本来就有主色/次要色两种，
+ * 改字色会和原样式打架；底色叠上去在深浅主题下都读得清。
+ */
+private fun AnnotatedString.highlightAll(keyword: String): AnnotatedString {
+    val needle = keyword.trim()
+    if (needle.isEmpty()) return this
+    return buildAnnotatedString {
+        append(this@highlightAll)
+        var from = 0
+        while (true) {
+            val at = text.indexOf(needle, from, ignoreCase = true)
+            if (at < 0) break
+            addStyle(
+                SpanStyle(background = HIGHLIGHT_BG, fontWeight = FontWeight.Bold),
+                at,
+                at + needle.length,
+            )
+            from = at + needle.length
+        }
+    }
+}
+
+/** 关键词底色：琥珀色。浅色主题上像荧光笔，深色主题上也够醒目 */
+private val HIGHLIGHT_BG = Color(0x66FFC107)
+
+private fun markdownBase(text: String): AnnotatedString = buildAnnotatedString {
     var index = 0
     while (index < text.length) {
         val open = text.indexOf("**", index)
@@ -375,3 +527,106 @@ private fun markdown(text: String): AnnotatedString = buildAnnotatedString {
     }
 }
 
+/**
+ * 「更新体量」徽章（大 / 中 / 小）。
+ *
+ * ============================================================
+ * ⚠️ 为什么不给三种**不同的色相**（绿/黄/红）
+ * ============================================================
+ * 一是那种配色在 UI 里等于"状态告警"（成功/警告/危险），
+ * 而"这一版改得多不多"不是好坏事，用告警色属语义错位；
+ * 二是三种饱和色放进一行小字里非常花，破坏整个表头的克制感。
+ *
+ * 这里用**同一色系的三级强调** —— 越往大越"实"：
+ *
+ * | 体量 | 底色 | 字色 |
+ * |---|---|---|
+ * | 大 | `primary` 实心 | `onPrimary` |
+ * | 中 | `primaryContainer` | `onPrimaryContainer` |
+ * | 小 | `surfaceContainerHighest` | `onSurfaceVariant` |
+ *
+ * 「小」刻意做成无彩色：修复为主的版本本来就该"不抢眼"。
+ */
+@Composable
+private fun ScaleBadge(scale: AppAnnouncement.Scale) {
+    val bg = when (scale) {
+        AppAnnouncement.Scale.MAJOR -> MaterialTheme.colorScheme.primary
+        AppAnnouncement.Scale.MINOR -> MaterialTheme.colorScheme.primaryContainer
+        AppAnnouncement.Scale.PATCH -> MaterialTheme.colorScheme.surfaceContainerHighest
+    }
+    val fg = when (scale) {
+        AppAnnouncement.Scale.MAJOR -> MaterialTheme.colorScheme.onPrimary
+        AppAnnouncement.Scale.MINOR -> MaterialTheme.colorScheme.onPrimaryContainer
+        AppAnnouncement.Scale.PATCH -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Text(
+        text = scale.label,
+        style = MaterialTheme.typography.labelSmall,
+        color = fg,
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(bg)
+            .padding(horizontal = 5.dp, vertical = 1.dp),
+    )
+}
+
+/**
+ * 给不带 markdown 标记的纯文本加关键词高亮。
+ *
+ * ⚠️ 小节标题**不经过** [markdown]（它本来就是纯文字），
+ * 所以单独走这条路径，不要为了复用它去给标题也过一遍 markdown。
+ */
+private fun String.asAnnotatedWithHighlight(highlight: String?): AnnotatedString {
+    val base = AnnotatedString(this)
+    if (highlight.isNullOrBlank()) return base
+    return base.highlightAll(highlight)
+}
+
+/**
+ * 收起状态下的**命中摘要**（搜索时显示）。
+ *
+ * ============================================================
+ * ⚠️ 为什么是"摘要"而不是"自动展开"
+ * ============================================================
+ * 搜索命中多版时，全部自动展开会把列表撑成好几屏，
+ * 用户反而看不出有哪几版命中。
+ *
+ * 摘要让他扫一眼就知道"命中在哪一行"，
+ * 想读全文再自己点开 —— 展开后正文里带着高亮，摘要自动消失。
+ */
+@Composable
+private fun MatchingLinesPreview(
+    release: AppAnnouncement.Release,
+    keyword: String,
+) {
+    val lines = remember(release.version, keyword) { release.matchingLines(keyword) }
+    if (lines.isEmpty()) return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            /*
+             * 淡背景 + 左侧一条主色竖线：与卡片表头区分开，
+             * 又不会喧宾夺主（它只是个预告）。
+             */
+            .clip(RoundedCornerShape(6.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        lines.forEach { line ->
+            val isHeading = line.startsWith("# ")
+            Text(
+                text = markdown(line.removePrefix("# "), keyword),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (isHeading) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}

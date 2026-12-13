@@ -1,4 +1,4 @@
-﻿package com.something.sthkey.domain.custom
+package com.something.sthkey.domain.custom
 
 import com.something.sthkey.domain.config.defaultConfig
 import com.something.sthkey.domain.style.KeyLayout
@@ -24,10 +24,24 @@ import org.junit.Test
  */
 class FontScaleConversionTest {
 
+    /**
+     * ⚠️ CPS 不再有开关字段（2026-12-12），改成**键位文字里写占位符**。
+     *
+     * `cpsMode` 的语义保留在这里只为让老用例读起来不变：
+     * - 1 → `LMB(cps2)`（接在主文字后）
+     * - 3 → `LMB\nCPS: (cps)`（键内第二行）
+     */
     private fun source(cpsEnabled: Boolean, cpsMode: Int) = defaultConfig().copy(
-        mouseCpsEnabled = cpsEnabled,
-        mouseCpsMode = cpsMode,
         textScalePercent = 100,
+        keyMappings = defaultConfig().keyMappings.map { mapping ->
+            if (!cpsEnabled || mapping.id != "LMB") {
+                mapping
+            } else if (cpsMode == 1) {
+                mapping.copy(displayText = "LMB(cps2)")
+            } else {
+                mapping.copy(displayText = "LMB\\nCPS: (cps)")
+            }
+        },
     )
 
     private fun lmbOf(config: com.something.sthkey.domain.config.KeyStrokesConfig): KeyComponent =

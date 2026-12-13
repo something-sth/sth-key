@@ -1,5 +1,6 @@
 package com.something.sthkey.ui.preview
 
+import com.something.sthkey.ui.overlay.CLOCK_PREVIEW_MILLIS
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
@@ -18,7 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.something.sthkey.capture.StickState
 import com.something.sthkey.domain.live2d.Live2DBackgroundGeometry
 import com.something.sthkey.domain.live2d.Live2DModels
-import com.something.sthkey.ui.overlay.gamepad.Gamepad2Content
+import com.something.sthkey.ui.overlay.gamepad.GamepadContent
 import com.something.sthkey.domain.config.KeyStrokesConfig
 import com.something.sthkey.domain.custom.CustomLayout
 import com.something.sthkey.domain.style.KeyLayout
@@ -199,6 +200,8 @@ fun ConfigPreview(
             CustomKeyCanvas(
                 /* ⚠️ 预览/编辑器固定 120:动态数值会让画布每秒重排，也拖慢预览 */
                 fps = 120.0,
+                /* ⚠️ 时间占位符同理：预览静态，固定 12:34:56 */
+                clockPreviewMillis = CLOCK_PREVIEW_MILLIS,
                 settings = config.custom.copy(components = windowed.components),
                 pressedCodes = emptySet(),
                 scale = pxToDp * fit,
@@ -235,7 +238,7 @@ fun ConfigPreview(
              * 预览里摇杆画在**中位**（`StickState()` 默认全 0）——
              * 那是它静止时的样子，也是用户最该看到的样子。
              */
-            Gamepad2Content(
+            GamepadContent(
                 config = config,
                 sticks = StickState(),
                 pressedCodes = emptySet(),
@@ -248,6 +251,8 @@ fun ConfigPreview(
                 pressedCodes = emptySet(),
                 scale = pxToDp * fit,
                 cpsBySlot = previewCps,
+                /* ⚠️ 时间占位符预览静态：固定 12:34:56（与 fps 固定 120 同理） */
+                clockPreviewMillis = CLOCK_PREVIEW_MILLIS,
             )
         }
     }

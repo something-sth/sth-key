@@ -1129,7 +1129,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         collectMediaGarbage()
     }
 
-    /** 一份配置里所有媒体组件引用的资源 id */
+    /**
+     * 一份配置里所有媒体组件引用的资源 id。
+     *
+     * ⚠️ **隐藏的组件也要算进来**（图层功能）：
+     * 隐藏 = 不渲染，但数据还在。若把隐藏的排除掉，
+     * `collectMediaGarbage()` 会认为那个资源没人用、把文件删了 ——
+     * 用户取消隐藏后就是一张裂图。
+     */
     private fun mediaIdsOf(config: KeyStrokesConfig): Set<String> = buildSet {
         config.custom.components.forEach { component ->
             if (component is MediaComponent && component.assetId.isNotBlank()) {

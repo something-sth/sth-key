@@ -1,5 +1,9 @@
 package com.something.sthkey
 
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
+import com.something.sthkey.ui.feature.settings.DocScreen
+import com.something.sthkey.ui.feature.settings.findSettingsDoc
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -1181,6 +1185,7 @@ private fun MainScaffold(
                                 onOpenDebug = { navController.navigate(SubRoutes.DEBUG) },
                                 onOpenAbout = { navController.navigate(SubRoutes.ABOUT) },
                                 onReopenSetup = onOpenSetup,
+                                onOpenDoc = { docId -> navController.navigate(SubRoutes.doc(docId)) },
                             )
                         }
                     }
@@ -1385,6 +1390,43 @@ private fun MainScaffold(
                         onBack = { navController.popBackStack() },
                         viewModel = viewModel,
                     )
+                }
+            }
+
+            /*
+             * 说明文档（「设置 → 疑难杂症」点进来）。
+             *
+             * ⚠️ 带参数 `doc/{docId}`：文档会长，每份写一条路由会越加越乱
+             * （见 `SubRoutes.DOC` 的说明）。
+             *
+             * ⚠️ 找不到对应的文档时**直接弹回**，不要显示空白页 ——
+             * 参数只可能来自我们自己的按钮，正常不会错；
+             * 但万一路由拼接出问题，弹回比空白页更容易被用户接受。
+             */
+            composable(
+                route = "${SubRoutes.DOC}/{${SubRoutes.ARG_DOC_ID}}",
+                arguments = listOf(
+                    navArgument(SubRoutes.ARG_DOC_ID) { type = NavType.StringType },
+                ),
+            ) { entry ->
+                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+                    val docId = entry.arguments?.getString(SubRoutes.ARG_DOC_ID)
+                    val doc = findSettingsDoc(docId)
+                    if (doc == null) {
+                        /*
+                         * 文档不存在（参数错）：直接弹回。
+                         *
+                         * ⚠️ 在 composable 体内直接调 `popBackStack()` 会在组合期间修改回栈，
+                         * 引起"在组合中修改状态"。用 `LaunchedEffect` 放到下一帧。
+                         */
+                        LaunchedEffect(Unit) { navController.popBackStack() }
+                    } else {
+                        DocScreen(
+                            title = doc.title,
+                            doc = doc.content,
+                            onBack = { navController.popBackStack() },
+                        )
+                    }
                 }
             }
 

@@ -95,7 +95,7 @@ fun ExportMethodDialog(
                 MethodRow(
                     icon = Icons.Default.CreateNewFolder,
                     title = "手动选择位置",
-                    subtitle = "每次自己挑存到哪",
+                    subtitle = "每次询问",
                     onClick = { onPick(ExportMethod.MANUAL, remember) },
                 )
 
@@ -104,7 +104,7 @@ fun ExportMethodDialog(
                 MethodRow(
                     icon = Icons.Default.Share,
                     title = "分享",
-                    subtitle = "直接发给微信、QQ 等",
+                    subtitle = "发给其他应用",
                     onClick = { onPick(ExportMethod.SHARE, remember) },
                 )
 

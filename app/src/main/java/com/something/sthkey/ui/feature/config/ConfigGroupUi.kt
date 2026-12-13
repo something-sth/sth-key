@@ -1,5 +1,6 @@
 package com.something.sthkey.ui.feature.config
 
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.something.sthkey.domain.config.ConfigGroup
 import com.something.sthkey.domain.config.KeyStrokesConfig
+
+/** 组合卡片的空描述占位串（与配置卡片保持一致） */
+private const val GROUP_DESCRIPTION_PLACEHOLDER = "暂无描述"
 
 
 
@@ -117,15 +121,25 @@ fun GroupCard(
                 GroupBadge()
             }
 
-            /* 描述（有才显示，跟配置卡片一致） */
-            /* ⚠️ 与配置卡片一致：设置页关掉"显示描述"时整块不占位置 */
-            if (showDescription && group.description.isNotBlank()) {
+            /*
+             * 描述（永远占一行，与配置卡片一致）
+             *
+             * ⚠️ 与 [ConfigListScreen] 里的配置卡片同一套处理
+             * （2026-12-12）：`maxLines = 1`，空描述显示「暂无描述」，
+             * 保证同类卡片**高度统一**。
+             */
+            if (showDescription) {
                 Spacer(modifier = Modifier.height(2.dp))
+                val isBlank = group.description.isBlank()
                 Text(
-                    text = group.description,
+                    text = if (isBlank) GROUP_DESCRIPTION_PLACEHOLDER else group.description,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
+                    color = if (isBlank) {
+                        MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }

@@ -1,5 +1,8 @@
 package com.something.sthkey.ui.feature.custom
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.wrapContentSize
+import com.something.sthkey.ui.component.MarkdownText
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -39,7 +42,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -106,11 +113,13 @@ import com.something.sthkey.domain.font.FontRegistry
 import com.something.sthkey.domain.keys.KeyCodes
 import com.something.sthkey.ui.component.BitmapFontPickerDialog
 import com.something.sthkey.ui.component.ExpressiveSwitch
+import com.something.sthkey.ui.component.SettingSubtitlesVisibility
 import com.something.sthkey.ui.component.FontPickerDialog
 import com.something.sthkey.ui.component.KeyBindingSetDialog
 import com.something.sthkey.ui.component.KeySelectorDialog
 import com.something.sthkey.ui.component.PendingBitmapImportDialog
 import com.something.sthkey.ui.EditorPanelSide
+import com.something.sthkey.ui.overlay.CLOCK_PREVIEW_MILLIS
 import com.something.sthkey.ui.overlay.CustomKeyCanvas
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
@@ -218,6 +227,8 @@ fun CustomLayoutEditorScreen(
     }
     var editingCpsKeysFor by remember { mutableStateOf<Pair<TextComponent, Int>?>(null) }
     var showAddDialog by remember { mutableStateOf(false) }
+    /* 图层面板是否展开（2026-12-13 图层功能） */
+    var showLayerPanel by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showFontPicker by remember { mutableStateOf(false) }
@@ -487,31 +498,73 @@ fun CustomLayoutEditorScreen(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         /*
-         * 组件条：**固定在上方**（见函数说明）。
-         * 它是"选哪个组件"的入口，与属性面板的位置无关。
+         * 图层入口（2026-12-13）：整条组件胶囊带被一个图标取代。
+         *
+         * ⚠️ 位置仍然**固定在顶部**（与原来的组件条同一个位置）：
+         * 它是"选哪个组件"的入口，与属性面板在下方/左右无关。
+         * 面板也是从**这里**往下展开，而不是底部弹起 ——
+         * 底部弹起会盖住画布下半部分，而调图层时最需要看的就是画布的前后关系。
          */
-        ComponentStrip(
-            components = settings.components,
-            selectedId = selectedId,
-            onSelect = { id -> selectedId = id },
-            onAdd = { showAddDialog = true },
-            /* 复制：新组件立刻成为选中项，用户可以直接接着调它 */
-            onDuplicate = {
-                selected?.let { source ->
-                    val copy = duplicateComponent(source, settings)
-                    draft.add(copy)
-                    selectedId = copy.id
+        Box {
+            IconButton(
+                onClick = { showLayerPanel = true },
+                modifier = Modifier.padding(start = 4.dp),
+            ) {
+                Icon(Icons.Filled.Layers, contentDescription = "图层")
+            }
+
+            if (showLayerPanel) {
+                /*
+                 * ⚠️ 浮层用 `DropdownMenu` 而不是 `Popup`：
+                 * 它自带"点外部关闭"与进出场动画，且天然锚定在按钮下方。
+                 *
+                 * ⚠️ 但它**内容会跟着菜单一起测量**，所以宽度要在内部自己限制
+                 * （见 `LayerPanel` 的 modifier）。
+                 */
+                /*
+                 * ⚠️ **面板背景必须不透明**（`surfaceContainer`）：
+                 * 图层行之间是**留缝**分隔的，如果菜单底色透明，
+                 * 缝里会透出菜单外的画布 —— 看起来像破洞。
+                 */
+                DropdownMenu(
+                    expanded = true,
+                    onDismissRequest = { showLayerPanel = false },
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ) {
+                    LayerPanel(
+                        components = settings.components,
+                        selectedId = selectedId,
+                        onSelect = { id -> selectedId = id },
+                        onToggleHidden = { id ->
+                            draft.commit { layout ->
+                                layout.copy(
+                                    components = layout.components.map { c ->
+                                        if (c.id == id) c.withHidden(!c.hidden) else c
+                                    },
+                                )
+                            }
+                        },
+                        onReorder = { order ->
+                            draft.commit { layout ->
+                                /* ⚠️ 按 id 重排：order 是目标顺序，用它重建列表 */
+                                val byId = layout.components.associateBy { it.id }
+                                layout.copy(components = order.mapNotNull { byId[it] })
+                            }
+                        },
+                        onAdd = { showAddDialog = true },
+                        onDuplicate = {
+                            selected?.let { source ->
+                                val copy = duplicateComponent(source, settings)
+                                draft.add(copy)
+                                selectedId = copy.id
+                            }
+                        },
+                        /* 删除走确认弹窗，与「恢复默认布局」同一个待遇 */
+                        onDelete = { selected?.let { target -> pendingDelete = target } },
+                    )
                 }
-            },
-            /*
-             * 删除走确认弹窗，与「恢复默认布局」同一个待遇。
-             *
-             * 理由和那个一样：它是**一步就能毁掉一段调试成果**的操作，
-             * 而旁边的编辑都是可逆的（能撤回，但用户不一定会想到撤回）。
-             */
-            onDelete = { selected?.let { target -> pendingDelete = target } },
-            onReset = { showResetDialog = true },
-        )
+            }
+        }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
@@ -930,7 +983,7 @@ fun CustomLayoutEditorScreen(
 
                     EditorOptionSwitch(
                         title = "选中组件尺寸预览",
-                        subtitle = "框出正在编辑的那个组件",
+                        subtitle = "框出当前组件",
                         checked = showSelectedFrame,
                         onCheckedChange = onShowSelectedFrameChange,
                     )
@@ -962,7 +1015,7 @@ fun CustomLayoutEditorScreen(
                      * 而存档也从"色值"变成"预设 id"（见 [CanvasColorPreset]）。
                      */
                     Text(text = "画布底色", style = MaterialTheme.typography.bodyMedium)
-                    Text(
+                    MarkdownText(
                         text = "只有画布变，悬浮窗与预览不受影响；" +
                             "这个颜色**不跟随系统深色模式**，所以换成深色之后" +
                             "白色描边看得清。",
@@ -1332,11 +1385,24 @@ private fun CanvasPreview(
     var panX by remember { mutableStateOf(0f) }
     var panY by remember { mutableStateOf(0f) }
 
+    /*
+     * 预览区的实际尺寸（dp）。
+     *
+     * ⚠️ `pointerInput` 的 lambda 里**拿不到** `BoxWithConstraints` 的
+     * `maxWidth/maxHeight`（那是作用域内的，modifier 在作用域外定义），
+     * 所以在这里用 `onSizeChanged` 记一份，供"锚点缩放"计算预览区中心。
+     */
+    var previewSize by remember { mutableStateOf(Size.Zero) }
+
     // ⚠️ 不能叫 density：Canvas 的 DrawScope 自带同名属性，会撞上
     val localDensity = LocalDensity.current
 
     BoxWithConstraints(
         modifier = modifier
+            /* 记录实际尺寸供手势用，见 [previewSize] */
+            .onSizeChanged {
+                previewSize = Size(it.width / localDensity.density, it.height / localDensity.density)
+            }
             /*
              * ============================================================
              * ⚠️⚠️ 画布底色铺在**整个预览区**，不是只铺中间那个方块
@@ -1379,18 +1445,60 @@ private fun CanvasPreview(
              * 与上方的组件条都在它之外，不可能被影响。
              */
             .pointerInput(Unit) {
-                detectTransformGestures { _, pan, gestureZoom, _ ->
-                    // 单指拖动位移、双指捏合缩放，两者可以同时发生
-                    val next = (zoom * gestureZoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
-                    // 缩放按同比例调整平移，视觉上就是"以手势中心缩放"
-                    val ratio = if (zoom <= 0f) 1f else next / zoom
+                detectTransformGestures { centroid, pan, gestureZoom, _ ->
+                    val oldZoom = zoom
+                    val next = (oldZoom * gestureZoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                    val ratio = if (oldZoom <= 0f) 1f else next / oldZoom
+
                     /*
-                     * ⚠️ 平移要**阻尼**：原样跟手会"一划就飞出画面"。
-                     * 画布本身比预览区大得多（600×600 vs 一屏），
-                     * 1:1 跟手时手指走一小段内容就移出视野了。
+                     * ============================================================
+                     * ⚠️⚠️ **以手势中心为锚点缩放 + 1:1 跟手**（2026-12-12 重写）
+                     * ============================================================
+                     * 用户："缩放的手感有点奇怪，不像画画软件那样跟手。"
+                     *
+                     * 旧写法有两个问题：
+                     *
+                     * | 问题 | 后果 |
+                     * |---|---|
+                     * | `pan.x * PAN_SENSITIVITY`（0.5） | 手指走 100px、画布只走 50px → **拖不动** |
+                     * | `panX * ratio` | 只是等比缩放平移量，**不是以手指为锚点**，捏合时内容会"滑走" |
+                     *
+                     * 画画软件的手感是：
+                     * 1. **平移 1:1 跟手**（手指动多少，画布动多少）；
+                     * 2. **缩放时手指下面那个点不动**（锚点在 centroid）。
+                     *
+                     * 锚点缩放的推导：设平移量为 `t`、缩放为 `s`，
+                     * 屏上一点 `p` 对应的内容坐标是 `(p - t) / s`。
+                     * 要求缩放后同一个内容坐标仍落在 `p` 上：
+                     * ```
+                     * (p - t') / s' = (p - t) / s
+                     * ⇒ t' = p - (p - t) * s' / s = p - (p - t) * ratio
+                     * ```
+                     * 于是先算 `t_new = p - (p - t) * ratio`，再叠加本帧的 `pan`。
+                     *
+                     * ⚠️ `pan` 是**屏幕像素**，而 `panX/panY` 是 **dp** —— 要除以密度。
+                     * 漏了这一步在 3x 屏上就是"手指走 3 倍距离画布才动 1 倍"，
+                     * 手感同样很怪（而且不同设备表现不一样）。
                      */
-                    panX = panX * ratio + pan.x * PAN_SENSITIVITY
-                    panY = panY * ratio + pan.y * PAN_SENSITIVITY
+                    val density = localDensity.density
+                    val panDpX = pan.x / density
+                    val panDpY = pan.y / density
+
+                    /*
+                     * ⚠️ `centroid` 是**相对这个预览区左上角**的像素坐标；
+                     * 而 `panX/panY` 是相对"内容居中位置"的 dp 偏移。
+                     * 这里统一在 dp 里算：先把 centroid 换成 dp，
+                     * 再以预览区中心为原点。
+                     *
+                     * ⚠️ 预览区尺寸从 [previewSize] 取 —— `pointerInput` 的 lambda
+                     * 拿不到 `BoxWithConstraints` 的 `maxWidth/maxHeight`（那是
+                     * 外层作用域），所以用 `onSizeChanged` 记下来。
+                     */
+                    val pivotX = centroid.x / density - previewSize.width / 2f
+                    val pivotY = centroid.y / density - previewSize.height / 2f
+
+                    panX = pivotX - (pivotX - panX) * ratio + panDpX
+                    panY = pivotY - (pivotY - panY) * ratio + panDpY
                     zoom = next
                 }
             },
@@ -1418,26 +1526,87 @@ private fun CanvasPreview(
         val scaleDp = fitScale * zoom
 
         /*
-         * 内容在预览区里的绘制位置。
+         * ⚠️⚠️ **居中只在"内容比预览区小"时生效**（2026-12-12，"组件往右下角跑"的修复）
+         * ============================================================
+         * 用户实测：平板把画布放大到 **300%+** 时，组件开始朝**右下角**跑
+         * （实际坐标没动，只是渲染位置跑了）。
          *
-         * 画布整体按 `scaleDp` 缩放后，内容包围盒落在
-         * `offsetX × scaleDp` 处；再叠上手势平移，并把内容中心
-         * 对齐到预览区中心（这样一开始就是居中的）。
+         * 旧写法：
+         * ```kotlin
+         * val offsetX = (previewWidth - contentWidth * scale) / 2f - contentLeft + panX
+         * ```
+         * `previewWidth` 是**固定的预览区宽度**。内容一旦比预览区宽，
+         * `(previewWidth - 内容宽) / 2` 就是**负数**，而且随缩放**线性变大** ——
+         * 于是整块画布被越推越往左/上，视觉上组件就是往右/下跑。
+         * 触发比例正好是"内容刚好塞满预览区"那一刻，与用户实测对得上。
+         *
+         * ⚠️ 现在改成**只在放得下时居中，放不下就固定左上角**：
+         * ```kotlin
+         * val free = previewW - contentW * scale
+         * val centerShift = maxOf(free / 2f, 0f)     // ← 关键：负数截成 0
+         * ```
+         * 放不下时 `centerShift = 0`，画布左上角钉在原点，不会再漂。
+         * 用户想看别处就靠 `pan`。
          */
         val contentLeftDp = bounds.offsetX * scaleDp
         val contentTopDp = bounds.offsetY * scaleDp
-        val offsetXDp = (maxWidth.value - bounds.width * scaleDp) / 2f - contentLeftDp + panX
-        val offsetYDp = (maxHeight.value - bounds.height * scaleDp) / 2f - contentTopDp + panY
+        val freeWidthDp = maxWidth.value - bounds.width * scaleDp
+        val freeHeightDp = maxHeight.value - bounds.height * scaleDp
+        val centerShiftXDp = maxOf(freeWidthDp / 2f, 0f)
+        val centerShiftYDp = maxOf(freeHeightDp / 2f, 0f)
+        val offsetXDp = centerShiftXDp - contentLeftDp + panX
+        val offsetYDp = centerShiftYDp - contentTopDp + panY
 
         Box(
             modifier = Modifier
+                /*
+                 * ⚠️⚠️ **必须解除父级的尺寸上限**（2026-12-12，"组件被压缩"的真正根因）
+                 * ============================================================
+                 * 用户实测：组件在 (0,0)、100×100，手机缩放到 **100%** 就开始压缩，
+                 * 平板要 **137%**，而且**先压缩下面、再压缩右边**。
+                 *
+                 * 这个现象说明**内容根本没超出画布**，是**画布自己**被压小了 ——
+                 * 而画布外层是 `BoxWithConstraints` 里的 `Box`，尺寸**恰好等于预览区**
+                 * （就是屏幕上能看到的那一块）。
+                 *
+                 * Compose 的 `Modifier.size()` 只是"**请求**"尺寸：父级给的最大约束
+                 * 更小时，子项会被**压到父级上限**。画布一放大就超过预览区，
+                 * 于是画布被压扁；先到上限的是高度，所以"先压缩下面"。
+                 *
+                 * ⚠️ `wrapContentSize(unbounded = true)` 让这个节点**不受父级最大尺寸
+                 * 限制**，可以按自己的尺寸伸出去。超出预览区的部分由上面那层
+                 * `clipToBounds()` 裁掉（那是**想让**它裁的 —— 画布平移出视野就该看不见）。
+                 */
+                .wrapContentSize(unbounded = true)
                 .graphicsLayer {
                     translationX = offsetXDp * localDensity.density
                     translationY = offsetYDp * localDensity.density
                 }
+                /*
+                 * ⚠️⚠️ **容器尺寸 = 定位区 ∪ 内容包围盒**（2026-12-12）
+                 * ============================================================
+                 * 用户报过两件事，是**同一个几何问题**的两面：
+                 * 1. "放大倍率过大时，屏幕右侧的组件会向左压缩，下面的组件会向上压缩"；
+                 * 2. "编辑栏放在左/右时，画布渲染不完整"（改成只用包围盒之后出现的）。
+                 *
+                 * 根因：这个画布的坐标系原点固定是 **(0, 0)** ——
+                 * 组件的 `offset` 用的是**绝对基础坐标**（见 `CustomKeyGrid` 里的
+                 * `.offset(x = component.x * scale, …)`），`drawCanvasFrame` 画窗口框
+                 * 也用 `bounds.offsetX * pxPerBase`。所以容器必须覆盖
+                 * **从原点起**、直到"内容与定位区里更远的那个"。
+                 *
+                 * | 之前的写法 | 后果 |
+                 * |---|---|
+                 * | 只用 `BASE_CANVAS`（600） | 组件超出 600 时被父 Box 挤压 → 右/下压缩 |
+                 * | 只用 `bounds.width` | 内容左上角不在原点时**原点之前的区域没了** → 画布不完整 |
+                 *
+                 * ⚠️ 所以取**两者较大值**：
+                 * - `BASE_CANVAS` 保证定位区（滑块刻度范围）始终完整可见；
+                 * - `bounds` 保证超出定位区的组件不被挤。
+                 */
                 .size(
-                    (canvasWidth * scaleDp).dp,
-                    (canvasHeight * scaleDp).dp,
+                    safeDp(canvasExtentX(bounds, canvasWidth) * scaleDp).dp,
+                    safeDp(canvasExtentY(bounds, canvasHeight) * scaleDp).dp,
                 )
                 /*
                  * ⚠️ 这一层**不铺底色** —— 底色由预览区根那一层铺满
@@ -1471,8 +1640,16 @@ private fun CanvasPreview(
                 settings = settings,
                 pressedCodes = emptySet(),
                 scale = scaleDp,
-                baseWidth = canvasWidth,
-                baseHeight = canvasHeight,
+                /*
+                 * ⚠️ 必须与上面 `.size()` 的容器尺寸**完全一致** ——
+                 * 见 [canvasExtentX] 的说明（定位区 ∪ 包围盒）。
+                 *
+                 * ⚠️ 曾经这里改成只用 `bounds.width`，结果"编辑栏放在左/右时
+                 * 画布渲染不完整"：`CustomKeyCanvas` 内部按**绝对坐标**摆放组件，
+                 * 容器一缩小，原点附近的区域就没了。
+                 */
+                baseWidth = canvasExtentX(bounds, canvasWidth),
+                baseHeight = canvasExtentY(bounds, canvasHeight),
                 /*
                  * ⚠️ 把配置级的**整体字符缩放**也带上:
                  * 用户在配置编辑页把它调到 120% 之后，进这个编辑器看到的
@@ -1484,6 +1661,11 @@ private fun CanvasPreview(
                 staticMedia = true,
                 /* ⚠️ 预览固定 120（与 (cps) 预览显示 0 同理:动态值会让画布每秒重排） */
                 fps = 120.0,
+                /*
+                 * ⚠️ 时间占位符在预览里也是**静态**的，固定 12:34:56。
+                 * 与 `fps = 120.0` 同一个思路：预览静态、实际动态。
+                 */
+                clockPreviewMillis = CLOCK_PREVIEW_MILLIS,
             )
 
             if (showSelectedFrame) {
@@ -1546,6 +1728,14 @@ private fun EditorOptionSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    /*
+     * ⚠️ 副标题受「显示设置项说明」控制（2026-12-12）。
+     *
+     * 弹窗里连着好几个选项，每个都带一段说明，关掉说明之后会清爽很多
+     * （用户原话："不然确实看起来太多字了"）。
+     */
+    val showDescriptions = SettingSubtitlesVisibility.enabled
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1559,11 +1749,13 @@ private fun EditorOptionSwitch(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = title, style = MaterialTheme.typography.bodyMedium)
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (showDescriptions) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         Spacer(modifier = Modifier.width(12.dp))
         ExpressiveSwitch(checked = checked, onCheckedChange = onCheckedChange)
@@ -1578,14 +1770,13 @@ private fun EditorOptionSwitch(
  */
 private const val DEFAULT_ZOOM = 0.5f
 
-/**
- * 平移阻尼。
+/*
+ * ⚠️ `PAN_SENSITIVITY` 已删除（2026-12-12）。
  *
- * 画布（600×600 基础单位）比预览区大得多，1:1 跟手时手指走一小段
- * 内容就飞出视野了 —— 表现是"灵敏度太高、一划就没"。
- * 取 0.5：手指走两格，内容走一格。
+ * 原来是 0.5 的阻尼 —— 手指走两格、画布只走一格，
+ * 与画画软件的手感完全相反（用户："不像画画软件那样跟手"）。
+ * 现在改成 **1:1 跟手**，见手势那段说明。
  */
-private const val PAN_SENSITIVITY = 0.5f
 
 /** 缩放倍率的可调范围 */
 private const val MIN_ZOOM = 0.25f
@@ -1727,113 +1918,87 @@ private fun DrawScope.drawCanvasFrame(
     }
 }
 
-/*
- * ============================================================
- * 组件条
- * ============================================================
- * 固定在上方，横向排布：一排胶囊 + 三个操作按钮。
+/**
+ * 画布一边的 dp 值，**夹到 Compose 能表示的范围**内（2026-12-12 崩溃修复）。
+ *
+ * Compose 的 `Constraints` 用 `Short` 存尺寸，上限 **32767**，超过就抛：
+ * `IllegalArgumentException: Can't represent a width of 32767 and height of 32767 in Constraints`
+ *
+ * ⚠️ `scaleDp = fitScale × zoom` 两者各自最大 6 倍、**乘积 36 倍**，
+ * 内容包围盒一大就突破。这里夹的是**最终的 dp 值**（上限取决于画布绝对尺寸）。
+ *
+ * ⚠️ 取 8000 而不是 32767：那个上限是**像素**，而 `size()` 收 dp ——
+ * 高密度屏（density 3+）下 10000dp × 3 = 30000px 已逼近上限。
+ *
+ * ⚠️ 非有限值也要挡：`size(NaN.dp)` 同样会崩。
  */
-
-@Composable
-private fun ComponentStrip(
-    components: List<CustomComponent>,
-    selectedId: String?,
-    onSelect: (String) -> Unit,
-    onAdd: () -> Unit,
-    onDuplicate: () -> Unit,
-    onDelete: () -> Unit,
-    onReset: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            components.forEach { component ->
-                ComponentPill(
-                    component = component,
-                    selected = component.id == selectedId,
-                    onClick = { onSelect(component.id) },
-                )
-            }
-
-            if (components.isEmpty()) {
-                Text(
-                    text = "还没有组件，点右边的 + 添加",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 8.dp),
-                )
-            }
-        }
-
-        /*
-         * 四个按钮的分工（顺序也是按这个排的）：
-         *
-         *   加号   造一个新的        —— 创建
-         *   复制   照抄选中的这个    —— 创建（差别是内容从哪来）
-         *   删除   去掉选中的这个    —— 销毁
-         *   重置   回到默认布局      —— 销毁（范围更大）
-         *
-         * 创建两个挨着、销毁两个挨着：手指记住的是"右边两个是造东西的、
-         * 再往右两个是删东西的"，比随便排要少点错。
-         */
-        IconButton(onClick = onAdd) {
-            Icon(Icons.Default.Add, contentDescription = "添加组件")
-        }
-        IconButton(onClick = onDuplicate, enabled = selectedId != null) {
-            Icon(Icons.Default.ContentCopy, contentDescription = "复制选中组件")
-        }
-        IconButton(onClick = onDelete, enabled = selectedId != null) {
-            Icon(Icons.Default.Delete, contentDescription = "删除选中组件")
-        }
-        IconButton(onClick = onReset) {
-            Icon(Icons.Default.RestartAlt, contentDescription = "恢复默认布局")
-        }
-    }
+private fun safeDp(value: Float): Float {
+    if (!value.isFinite()) return 0f
+    return value.coerceIn(0f, COMPOSE_MAX_CANVAS_DP)
 }
 
-/** 组件条上的一个胶囊：选中时高亮加粗 */
-@Composable
-private fun ComponentPill(
-    component: CustomComponent,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier = Modifier
-            .height(34.dp)
-            .background(
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainerHigh
-                },
-                shape = RoundedCornerShape(8.dp),
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            /*
-             * ⚠️ 统一走 [displayName]:它负责「类型 · 摘要」的拼法，
-             * 也负责"没选资源时显示成 图片（未选择资源）"这些特例。
-             * 各处自己拼字符串就出过「图片·图片」这种重复。
-             */
-            text = component.displayName(),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-            maxLines = 1,
-        )
-    }
+/** 画布单边的保守上限（dp）。见 [safeDp] 的推导 */
+private const val COMPOSE_MAX_CANVAS_DP = 8_000f
+/**
+ * 画布**容器**在某个方向要多大（基础单位）。
+ *
+ * ============================================================
+ * ⚠️ 为什么是"定位区 ∪ 包围盒"，而不是二者之一
+ * ============================================================
+ * 这个画布的坐标系原点是固定的 **(0, 0)**：
+ * - 组件的 `offset` 用**绝对基础坐标**（`component.x * scale`）；
+ * - `drawCanvasFrame` 画窗口框也用 `bounds.offsetX * pxPerBase`。
+ *
+ * 于是容器必须覆盖 **从原点起** 到"内容与定位区里更远的那个"：
+ *
+ * | 只用其中一边 | 后果 |
+ * |---|---|
+ * | 只有 `BASE_CANVAS`（600） | 组件超出 600 时被父 Box 挤压 → 右侧/下方组件"压缩" |
+ * | 只有 `bounds.width` | 内容不在原点时，原点附近区域没了 → 画布渲染不完整 |
+ *
+ * ⚠️ 左边/上边为负的组件（坐标 < 0）**不扩大**容器：
+ * 负坐标本来就画在容器外，那是"贴边/出界"的正常表现，
+ * 靠 `panX/panY` 平移去看。扩大容器到负数方向需要改坐标系原点，
+ * 牵动组件摆放与边框绘制两处，风险远大于收益。
+ */
+/**
+ * 画布**容器**在某一个方向上要多大（基础单位）。
+ *
+ * ============================================================
+ * ⚠️ 为什么是"定位区 ∪ 包围盒"，而不是二者之一
+ * ============================================================
+ * 这个画布的坐标系原点是固定的 **(0, 0)**：
+ * - 组件的 `offset` 用**绝对基础坐标**（`component.x * scale`）；
+ * - `drawCanvasFrame` 画窗口框也用 `bounds.offsetX * pxPerBase`。
+ *
+ * 于是容器必须覆盖 **从原点起** 到"内容与定位区里更远的那个"：
+ *
+ * | 只用其中一边 | 后果 |
+ * |---|---|
+ * | 只有 `BASE_CANVAS`（600） | 组件超出 600 时被父 Box 挤压 → 右侧/下方组件"压缩" |
+ * | 只有 `bounds.width` | 内容不在原点时，原点附近区域没了 → 画布渲染不完整 |
+ *
+ * ⚠️ 左边/上边为负的组件（坐标 < 0）**不扩大**容器：
+ * 负坐标本来就画在容器外，那是"贴边/出界"的正常表现，
+ * 靠 `panX/panY` 平移去看。扩大容器到负数方向需要改坐标系原点，
+ * 牵动组件摆放与边框绘制两处，风险远大于收益。
+ */
+private fun canvasExtentX(bounds: CustomLayout.Bounds, baseCanvas: Float): Float =
+    maxOf(baseCanvas, bounds.offsetX + bounds.width, 0f)
+
+/** 竖向，见 [canvasExtentX] 的说明 */
+private fun canvasExtentY(bounds: CustomLayout.Bounds, baseCanvas: Float): Float =
+    maxOf(baseCanvas, bounds.offsetY + bounds.height, 0f)
+/**
+ * 复制一份组件、改掉 [CustomComponent.hidden]（2026-12-13 图层功能）。
+ *
+ * ⚠️ 为什么用扩展 + `when` 而不是给接口加一个 `withHidden` 方法：
+ * 接口是 `sealed`，加方法就得 4 个 data class 各实现一遍；
+ * 这里集中一处，加新组件类型时编译器会在这里报错提醒。
+ */
+private fun CustomComponent.withHidden(hidden: Boolean): CustomComponent = when (this) {
+    is com.something.sthkey.domain.custom.KeyComponent -> copy(hidden = hidden)
+    is com.something.sthkey.domain.custom.TextComponent -> copy(hidden = hidden)
+    is com.something.sthkey.domain.custom.JoystickComponent -> copy(hidden = hidden)
+    is com.something.sthkey.domain.custom.MediaComponent -> copy(hidden = hidden)
 }

@@ -69,7 +69,7 @@ class StyleSpecificFieldsTest {
 
     /**
      * 解析源码里的**命名样式集合**（例如
-     * `private val KEY_GRID_STYLES = setOf(StyleId.KEYSTROKES, StyleId.GAMEPAD2)`）。
+     * `private val KEY_GRID_STYLES = setOf(StyleId.KEYSTROKES, StyleId.GAMEPAD)`）。
      *
      * ⚠️ 表里成批的字段用的是这种命名集合（几十行都写 `setOf(...)` 太啰嗦），
      * 所以解析器必须跟着认得它 —— 否则那些项会被解析成空集合，
@@ -189,7 +189,7 @@ class StyleSpecificFieldsTest {
          *
          * ⚠️ 根因是触屏**本来就是"键盘布局 + 摇杆"**（读的就是这一批字段）。
          */
-        val both = setOf("KEYSTROKES", "GAMEPAD2", "TOUCHING")
+        val both = setOf("KEYSTROKES", "GAMEPAD", "TOUCHING")
 
         assertEquals(
             "门控表的内容变了。改动前请先确认布局代码真的（不）读它 —— " +
@@ -199,14 +199,14 @@ class StyleSpecificFieldsTest {
                 "showSpaceKey" to setOf("KEYSTROKES", "TOUCHING"),
                 "spaceKeyOnTop" to setOf("KEYSTROKES", "TOUCHING"),
                 /* 只属于手柄（标准）样式 —— 全在 KeyLayout.joystickLayoutBoxes 里 */
-                "showShoulderButtons" to setOf("GAMEPAD2"),
-                "showAButton" to setOf("GAMEPAD2"),
-                "aButtonOnTop" to setOf("GAMEPAD2"),
+                "showShoulderButtons" to setOf("GAMEPAD"),
+                "showAButton" to setOf("GAMEPAD"),
+                "aButtonOnTop" to setOf("GAMEPAD"),
                 /*
                  * ⚠️ **摇杆互换：手柄与触屏共用** —— 用户明确要求触屏保留它。
                  * ⚠️ 判据是"有没有两个摇杆"，而那正是 `usesJoystickLayout`。
                  */
-                "swapSticks" to setOf("GAMEPAD2", "TOUCHING"),
+                "swapSticks" to setOf("GAMEPAD", "TOUCHING"),
                 /* 只属于 Live2D 样式 */
                 "live2d" to setOf("KEYBOARD_CAT"),
                 /* 只属于触屏样式 */
@@ -225,10 +225,11 @@ class StyleSpecificFieldsTest {
                 "showMouseButtons" to both,
                 "keyHeightPercent" to both,
                 "keyGapPercent" to both,
-                "mouseCpsEnabled" to both,
-                "mouseCpsMode" to both,
-                "cpsTextTemplate" to both,
-                "cpsTextTemplateMode1" to both,
+                /*
+                 * ⚠️ `mouseCpsEnabled` / `mouseCpsMode` / `cpsTextTemplate*`
+                 * 已于 2026-12-12 删除（CPS 改由键位文字里的占位符表达），
+                 * 所以不再出现在门控表里。
+                 */
                 "bitmapFontId" to both,
                 "textOffsetX" to both,
                 "textOffsetY" to both,
@@ -236,6 +237,8 @@ class StyleSpecificFieldsTest {
                 "textSpacing" to both,
                 "slotTextSpacings" to both,
                 "outline" to both,
+                /* 文字描边（2026-12-12）：与键帽描边并列，同样只有键位网格样式读 */
+                "textOutline" to both,
                 "shadow" to both,
                 "opacity" to both,
                 /*
@@ -321,13 +324,13 @@ class StyleSpecificFieldsTest {
 
         assertTrue(
             "门控表里出现了 GAMEPAD1 —— 那个样式已下线（注册表里被注释掉了），" +
-                "写给它等于永远不写。手柄用的是 GAMEPAD2",
+                "写给它等于永远不写。手柄用的是 GAMEPAD",
             "GAMEPAD1" !in styles,
         )
         assertEquals(
             "门控表只该出现这五种活跃样式" +
                 "（keystrokes / gamepad2 / keyboard_cat / touching / custom_key）",
-            setOf("KEYSTROKES", "GAMEPAD2", "KEYBOARD_CAT", "TOUCHING", "CUSTOM_KEY"),
+            setOf("KEYSTROKES", "GAMEPAD", "KEYBOARD_CAT", "TOUCHING", "CUSTOM_KEY"),
             styles,
         )
     }

@@ -88,6 +88,16 @@ class SthKeyApplication : Application() {
         // 应用可能已经被系统回收过，恢复意图能保证采集不会被中断
         CaptureController.init(this, AppPrefs.get(this))
 
+        /*
+         * 「显示设置项说明」的初始值（默认开）。
+         *
+         * ⚠️ 必须在这里 load 一次：`SettingItem` 读的是内存里的
+         * [SettingSubtitlesVisibility]，不读 prefs ——
+         * 不 load 的话重启后会一律回到默认值 `true`，
+         * 用户明明关过，重启又全冒出来了。
+         */
+        com.something.sthkey.ui.component.SettingSubtitlesVisibility.load(AppPrefs.get(this))
+
         // 字体库需要上下文才能读 assets 与私有目录
         FontRegistry.init(this)
         // 顺手清掉"记录还在、文件没了"的失效字体（用户清过数据等极端情况）

@@ -13,7 +13,7 @@ import com.something.sthkey.ui.overlay.OverlayKeySlot
  * **触屏**样式的悬浮窗内容。
  *
  * ============================================================
- * 与 [Gamepad2Content] 的关系:布局共用、**输入来源不同**
+ * 与 [GamepadContent] 的关系:布局共用、**输入来源不同**
  * ============================================================
  * | | 手柄 | 触屏 |
  * |---|---|---|
@@ -21,7 +21,7 @@ import com.something.sthkey.ui.overlay.OverlayKeySlot
  * | 摇杆读数 | `CaptureSession.sticks`（物理手柄的轴） | **参数传进来**（屏幕触摸算出来的） |
  * | 摇杆缩放 | `joystick.sizeScale`（两个摇杆共用） | **每摇杆一个**（在 `KeyLayout` 里已算进槽位尺寸） |
  *
- * ⚠️ 为什么**不直接改 `Gamepad2Content`** 让它接一个"摇杆读取器":
+ * ⚠️ 为什么**不直接改 `GamepadContent`** 让它接一个"摇杆读取器":
  * 那会让手柄那条路多一层间接（一个只在触屏下才不同的参数），
  * 而手柄那条路是**已经验证过的**。多一个分支就多一处可能出错的地方。
  * 触屏这条路重写一遍只多 60 行，但两边互不影响。
@@ -76,7 +76,7 @@ fun TouchContent(
              * ⚠️ 高度按内容算，与窗口尺寸**同源**
              * （`OverlayStyleRegistry` 那边也调 `baseHeight`）。
              * 写死固定值会在"开 Shift"或"改 CPS 模式"时把底部裁掉 ——
-             * 手柄那边为这件事踩过（见 GAMEPAD2 的注册注释）。
+             * 手柄那边为这件事踩过（见 GAMEPAD 的注册注释）。
              */
             (KeyLayout.baseHeight(config, cpsBySlot) * scale).dp,
         ),
@@ -90,7 +90,7 @@ fun TouchContent(
              *
              * > 现在触屏样式的**摇杆互换还没接上**，一会记得补上
              *
-             * ⚠️ 语义与手柄那边**逐字相同**（见 `Gamepad2Content`）:
+             * ⚠️ 语义与手柄那边**逐字相同**（见 `GamepadContent`）:
              * 换的是**两个槽位显示谁的数据**，不是"把输出对调" ——
              * 所以只影响观感，不影响实际输入。
              *
@@ -137,7 +137,7 @@ fun TouchContent(
                     /*
                      * ⚠️ `modifier` **必须传** —— [JoystickSlot] 靠它定位，
                      * 不传就永远画在画布原点 (0,0)。
-                     * 写法与 `Gamepad2Content` **逐字相同**，包括那个
+                     * 写法与 `GamepadContent` **逐字相同**，包括那个
                      * `(height - side) / 2` 的居中修正（摇杆比槽位小时要在框内居中）。
                      */
                     modifier = Modifier.baseOffset(

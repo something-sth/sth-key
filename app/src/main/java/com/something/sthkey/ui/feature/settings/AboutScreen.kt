@@ -184,7 +184,7 @@ fun AboutScreen(
             SettingsCard {
                 SettingItem(
                     title = "捐赠",
-                    subtitle = "向开发者捐赠表示支持",
+                    subtitle = "支持开发者",
                     leadingIcon = Icons.Rounded.Favorite,
                     onClick = { showDonate = true },
                 )
@@ -199,6 +199,8 @@ fun AboutScreen(
                     title = "GitHub 开源仓库",
                     leadingIcon = Icons.Rounded.Code,
                     subtitle = "something-sth/sth-key",
+                    /* 仓库路径是**元数据**，关掉说明也要显示 */
+                    essential = true,
                     onClick = { PermissionHelper.openUrl(context, AppLinks.GITHUB_REPO) },
                     trailing = { Chevron() },
                 )
@@ -208,7 +210,7 @@ fun AboutScreen(
                 SettingItem(
                     title = "GPL-3.0 License",
                     leadingIcon = Icons.Rounded.Description,
-                    subtitle = "查看项目开源许可证（GPLv3）",
+                    subtitle = "查看许可证原文",
                     onClick = { PermissionHelper.openUrl(context, AppLinks.LICENSE) },
                     trailing = { Chevron() },
                 )
@@ -219,6 +221,8 @@ fun AboutScreen(
                     title = "QQ 交流反馈群",
                     leadingIcon = Icons.Rounded.Groups,
                     subtitle = "群号 ${AppLinks.QQ_GROUP_NUMBER}",
+                    /* 群号是**元数据**，关掉说明也要显示 */
+                    essential = true,
                     onClick = {
                         if (!PermissionHelper.openUrl(context, AppLinks.QQ_GROUP)) {
                             Toast.makeText(
@@ -235,7 +239,9 @@ fun AboutScreen(
 
         item {
             SectionHint(
-                text = "唤不起 QQ 时搜群号 ${AppLinks.QQ_GROUP_NUMBER}。",
+                text = "唤不起 QQ 时搜群号 ${AppLinks.QQ_GROUP_NUMBER}",
+                /* 兜底操作建议 —— 关掉说明后仍要留着，否则用户唤不起 QQ 就卡住了 */
+                essential = true,
             )
         }
 

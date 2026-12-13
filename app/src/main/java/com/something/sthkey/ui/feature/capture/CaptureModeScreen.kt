@@ -1,5 +1,6 @@
 package com.something.sthkey.ui.feature.capture
 
+import com.something.sthkey.ui.component.MarkdownText
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -116,7 +117,7 @@ fun CaptureModeScreen(
 
     ScrollableScreen(
         title = "采集通道",
-        subtitle = "决定用什么身份读取按键",
+        subtitle = "用什么身份读按键",
         onBack = onBack,
         modifier = modifier,
         actions = {
@@ -200,8 +201,8 @@ fun CaptureModeScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "事件由 Shizuku 启动的读取进程回传。" +
-                                "如果采集启动不起来，点下面的按钮做一次自检。",
+                            /* 精简：只留"起不来就点自检"这个可操作建议 */
+                            text = "采集起不来就点下面自检",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -266,7 +267,7 @@ fun CaptureModeScreen(
 
                     Spacer(modifier = Modifier.height(12.dp))
 
-                    Text(
+                    MarkdownText(
                         text = when (fpsMode) {
                             FpsMonitor.Mode.CHOREOGRAPHER ->
                                 "测屏幕刷新上限，无需权限；不是游戏真实帧率。"
@@ -288,6 +289,8 @@ fun CaptureModeScreen(
                     title = "当前生效",
                     leadingIcon = Icons.Rounded.CheckCircle,
                     subtitle = "${viewModel.requestedMode.label} → ${resolved.mode.label}",
+                    /* 通道状态是**事实**，不是解释 —— 关掉说明也要显示 */
+                    essential = true,
                 )
 
                 CardDivider()
@@ -296,6 +299,8 @@ fun CaptureModeScreen(
                     title = "解析依据",
                     leadingIcon = Icons.Rounded.Info,
                     subtitle = resolved.reason,
+                    /* 解析依据是**诊断信息**，永远保留 */
+                    essential = true,
                 )
 
                 if (resolved.fellBack) {
@@ -305,6 +310,8 @@ fun CaptureModeScreen(
                         leadingIcon = Icons.Rounded.ErrorOutline,
                         subtitle = "请求的模式不可用，已自动切换。若结果不符合预期，" +
                             "可在上方手动指定模式后点击应用。",
+                        /* 回退告警是**诊断信息**，永远保留 */
+                        essential = true,
                     )
                 }
             }
@@ -501,8 +508,8 @@ fun CaptureModeScreen(
 
         item {
             SectionHint(
-                text = "「自动」按 root → Shizuku → 无障碍 逐级尝试；" +
-                    "手动指定时不会回退。",
+                /* 精简：「手动指定不回退」是关键行为差异，保留 */
+                text = "自动按 root → Shizuku → 无障碍 尝试；手动指定不回退",
             )
         }
     }

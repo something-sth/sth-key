@@ -54,7 +54,82 @@ object AppAnnouncement {
      */
     val releases: List<Release> = listOf(
         Release(
+            version = "2.9.0",
+            scale = Scale.MAJOR,
+            date = "2026-12-13",
+            intro = "这一版给自定义 Key 加上了**图层管理**，能把组件叠放、隐藏、拖动排序；" +
+                "像素字体柔光选颜色无效这个老问题也修好了，" +
+                "时间占位符、「\\n」换行、软键盘遮挡这些积压的需求也都补上了。",
+            sections = listOf(
+                Section(
+                    title = "自定义 Key 图层管理",
+                    lines = listOf(
+                        "编辑器顶栏换成**图层按钮**：点开是一个列表，每个组件一行",
+                        "**长按拖动**可以调整前后顺序，越靠上图层越高",
+                        "每行左侧的**眼睛图标**可以隐藏组件 —— 隐藏后画布和悬浮窗都不显示，" +
+                            "窗口尺寸也会跟着收缩，但组件本身不会被删掉，随时能显示回来",
+                        "隐藏状态会**保存进配置**，重启、导出导入都保留",
+                        "列表只显示组件名字，不加载预览图，组件多了也不卡",
+                    ),
+                ),
+                Section(
+                    title = "位图字体柔光",
+                    lines = listOf(
+                        "**修复**：像素字体（位图字体）的柔光颜色一直是白色，" +
+                            "选什么颜色都不生效 —— 这个从很早就存在的问题现在正常了",
+                    ),
+                ),
+                Section(
+                    title = "文字",
+                    lines = listOf(
+                        "**删除了配置「行为」栏里的「显示 CPS」开关** —— " +
+                            "现在要不要显示 CPS 完全由文字里写不写占位符决定：" +
+                            "写上就显示，删掉就关闭",
+                        "为了让这件事成立，文字支持了**转义换行**：" +
+                            "写「\\n」（反斜杠加 n）就能在一行里分两行显示",
+                        "新增**时间占位符** (HH) (mm) (ss)，可以显示时分秒",
+                        "**修复**：部分样式下文字描边的粗细范围不一致，同一个数值在不同样式里差别很大",
+                    ),
+                ),
+                Section(
+                    title = "编辑器与界面",
+                    lines = listOf(
+                        "主题设置新增**「显示设置项说明」**开关（默认开）—— " +
+                            "关掉后所有解释性的副标题都会隐藏，界面更紧凑、也更护眼",
+                        "**修复**：画布放大到一定程度会崩溃",
+                        "**修复**：画布缩放、拖动的手势偶尔失灵或被属性面板抢走",
+                        "**修复**：软键盘弹出时输入框被挡住",
+                        "**修复**：配置单位与量程在几个样式之间不统一（同一项调大调小的方向相反）",
+                    ),
+                ),
+                Section(
+                    title = "说明文档",
+                    lines = listOf(
+                        "设置页新增**「疑难杂症」**栏，目前有两篇：",
+                        "**权限说明**：Shizuku / Root / 无障碍各是什么、怎么激活，" +
+                            "以及授权后仍然用不了时该查什么（含厂商隐藏「禁止权限监控」开关的处理办法）",
+                        "**占位符说明**：CPS、时间、帧率占位符的写法与组合方式",
+                    ),
+                ),
+                Section(
+                    title = "公告",
+                    lines = listOf(
+                        "每版公告标题旁新增**改动体量**标记（大 / 中 / 小），一眼看出这一版改了多少",
+                        "公告顶部新增**搜索**，可以按关键词找历史版本，命中的内容会高亮",
+                    ),
+                ),
+                Section(
+                    title = "其它",
+                    lines = listOf(
+                        "**重置参数**现在会连自定义布局一起重置 —— 决定重置的人不会只想重置一部分",
+                        "配置页的「显示鼠标按键 / 显示扳机键」补上了图标",
+                    ),
+                ),
+            ),
+        ),
+        Release(
             version = "2.8.9",
+            scale = Scale.MINOR,
             date = "2026-11-29",
             intro = "这一版重做了手柄输入：按键识别对更多手柄型号生效，摇杆八方向可以真正绑定了；" +
                 "同时把按键选择对话框统一成一个：采集与手动选择合一，" +
@@ -94,6 +169,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.8",
+            scale = Scale.MINOR,
             date = "2026-11-28",
             intro = "这一版给 Live2D 加了纯色背景：在模型后面垫一块可调宽高 / 颜色 / " +
                 "不透明度的底板，背景与模型的不透明度彻底分开；" +
@@ -137,6 +213,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.7",
+            scale = Scale.MAJOR,
             date = "2026-11-27",
             intro = "这一版内置了 ADB 授权：没有 root、也不用装 Shizuku，" +
                 "用无线调试或 5555 端口就能读按键 / 手柄 / 触摸；" +
@@ -177,6 +254,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.6",
+            scale = Scale.MAJOR,
             date = "2026-11-26",
             intro = "这一版补齐了 Live2D 的表情与渲染帧率，重做了底栏和页面缩放；" +
                 "按键绑定支持组合键采集，安装包也从 10.4MB 精简到 6.0MB。",
@@ -251,6 +329,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.5",
+            scale = Scale.MINOR,
             date = "2026-11-22",
             intro = "这一版主要围绕 Live2D 复杂模型：支持导入带多种模式的 Mver 模型包" +
                 "（键盘 / 标准 / 手柄三套），模式选择改成可展开的折叠盒；" +
@@ -309,6 +388,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.4",
+            scale = Scale.MAJOR,
             date = "2026-11-22",
             intro = "这一版把「颜色」变成了看得见的东西：所有颜色项不再手填十六进制，" +
                 "而是一个带色环、方板和滑杆的取色盘；主题设置整页重做，" +
@@ -377,6 +457,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.3",
+            scale = Scale.MAJOR,
             date = "2026-11-15",
             intro = "这一版重做了触摸区域编辑器：从「每块区域一个悬浮窗」改成" +
                 "「一块全屏画布」，拖动、缩放与绑定都走同一套坐标；" +
@@ -458,6 +539,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.2",
+            scale = Scale.PATCH,
             date = "2026-11-08",
             intro = "这一版以修复为主，另外给媒体组件补了外观选项：" +
                 "图片现在可以染色、也可以沿着不透明区域描边。",
@@ -547,6 +629,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.1",
+            scale = Scale.PATCH,
             date = "2026-11-07",
             intro = "这一版主要是修问题，没有新增功能：部分游戏（包括官服）读不到帧率、" +
                 "带随机偏移的帧率占位符会随按键刷新，都在这一版修掉了；" +
@@ -584,6 +667,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.8.0",
+            scale = Scale.MAJOR,
             date = "2026-11-06",
             intro = "这一版加了两块新东西：自定义 Key 里的**媒体组件**（图片 / 动图 / 视频），" +
                 "以及文本里的 **(fps) 帧率占位符**。媒体组件可以随配置包一起导出，" +
@@ -650,6 +734,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.7.2",
+            scale = Scale.MINOR,
             date = "2026-10-25",
             intro = "这一版主要是界面层面的打磨：设置页、关于页与底栏换成了统一的观感，" +
                 "外观里能选主色、色彩风格和底栏样式。功能上只多了一个「配置组合」——" +
@@ -744,6 +829,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.7.1",
+            scale = Scale.MINOR,
             date = "2026-10-18",
             intro = "这一版重点是无障碍适配：没有 Root、也没有 Shizuku 的手机，" +
                 "现在也能用了。另外主页换成了一张工作状态卡片，" +
@@ -806,6 +892,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.7.0",
+            scale = Scale.MAJOR,
             date = "2026-10-07",
             intro = "这一版是触屏的主场：新增「触屏」样式，" +
                 "让悬浮窗直接吃屏幕触摸；触摸区域也有了专门的编辑面板，" +
@@ -889,6 +976,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.6.2",
+            scale = Scale.MINOR,
             date = "2026-10-06",
             intro = "自定义 Key 新增两种摇杆组件：键盘摇杆与鼠标摇杆。" +
                 "另外修复了一批摇杆相关的细节问题。",
@@ -966,6 +1054,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.6.1",
+            scale = Scale.MINOR,
             date = "2026-10-05",
             intro = "上一版的手柄在 Shizuku 模式下摇杆与扳机没有反应，这一版修好了。" +
                 "另外键盘样式新增了 SPACE 键的开关与置顶，" +
@@ -1039,6 +1128,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.6.0",
+            scale = Scale.MAJOR,
             date = "2026-10-04",
             intro = "这一版是手柄适配：悬浮窗可以直接跟着手柄动了。" +
                 "「标准」样式补齐了摇杆的每一项设置，自定义 Key 也能放手柄摇杆组件。",
@@ -1126,6 +1216,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.5.0",
+            scale = Scale.MINOR,
             date = "2026-10-03",
             intro = "这次的主角是「图片字体」：除了 .ttf，现在还能用 Minecraft 那种" +
                 "像素画图集字体。另外配置的导出与导入都省事了不少。",
@@ -1213,6 +1304,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.4.0",
+            scale = Scale.MINOR,
             date = "2026-10-02",
             intro = "这次更新主要围绕「按键样式」与「自定义 Key」两套外观：" +
                 "两边的调节项都补齐了，并且可以把按键样式一键转成自定义 Key。",
@@ -1281,6 +1373,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.3.0",
+            scale = Scale.MAJOR,
             date = "2026-09-28",
             intro = "这次更新加入了全新的「自定义 Key」样式 —— " +
                 "窗口里显示什么，完全由你自己往画布上摆放。",
@@ -1329,6 +1422,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.2.0",
+            scale = Scale.MINOR,
             date = "2026-09-26",
             intro = "这次更新把悬浮窗从「一个总开关」变成了「每个配置各一个」：" +
                 "可以同时在屏幕上摆好几个按键窗，每个都能单独拖动与定位。",
@@ -1367,6 +1461,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.1.0",
+            scale = Scale.MAJOR,
             date = "2026-09-26",
             intro = "这次更新加入了 Live2D（键盘猫）样式：" +
                 "重构 Live2D 样式，相比旧项目进行巨大升级。",
@@ -1398,6 +1493,7 @@ object AppAnnouncement {
         ),
         Release(
             version = "2.0.0",
+            scale = Scale.MAJOR,
             date = "2026-09-25",
             intro = "相比旧项目 KeyStrokes，本版本是一次完全重构：" +
                 "界面、配置系统与采集通道都重新编写，不是同一套实现。",
@@ -1444,10 +1540,36 @@ object AppAnnouncement {
      */
     data class Release(
         val version: String,
+        /**
+         * 这一版的**改动体量**，显示为标题行的小徽章。
+         *
+         * ⚠️ **必填、不给默认值**：新增一版公告时编译器会强制你表态。
+         * 给默认值等于默许"以后有人忘了写"——而徽章写错比不写更难发现。
+         */
+        val scale: Scale,
         val date: String,
         val intro: String,
         val sections: List<Section>,
     )
+
+    /**
+     * 改动体量，显示为标题行的小徽章（「大」/「中」/「小」）。
+     *
+     * ⚠️ 用 enum 而不是字符串：写错时**编译期**就报错，
+     * 不会出现发版后才发现显示成空白的尴尬。
+     *
+     * @param label 徽章上的字（**只要一个字**：标题行宽度很紧）
+     */
+    enum class Scale(val label: String) {
+        /** 架构级 / 一整套新功能 */
+        MAJOR("大"),
+
+        /** 常规功能新增或明显优化 */
+        MINOR("中"),
+
+        /** 以修复为主 */
+        PATCH("小"),
+    }
 
     /** 一个小节：标题 + 若干条正文 */
     data class Section(
@@ -1456,3 +1578,79 @@ object AppAnnouncement {
     )
 }
 
+/**
+ * 公告**搜索**（2026-12-13）。
+ *
+ * ============================================================
+ * 为什么放在这里而不是界面里
+ * ============================================================
+ * 它是纯函数（输入 query、输出过滤后的列表），放这里就能单测 ——
+ * 而"搜不到/搜错了"是只能靠用户反馈发现的那种问题。
+ *
+ * ============================================================
+ * ⚠️ 检索范围必须包括小节标题
+ * ============================================================
+ * 用户往往记得"某一版加了个手柄相关的东西"，记得的是**小节标题**，
+ * 不记得正文里的原话。只搜正文会漏掉大量合理查询。
+ *
+ * ⚠️ **大小写不敏感**：用户会敲 `shizuku`，也会敲 `Shizuku`。
+ *
+ * @param query 关键词；空字符串表示不过滤
+ * @return 命中的版本（保持原有顺序）；[query] 为空时返回全部
+ */
+fun List<AppAnnouncement.Release>.search(query: String): List<AppAnnouncement.Release> {
+    val keyword = query.trim()
+    if (keyword.isEmpty()) return this
+    return filter { it.matches(keyword) }
+}
+
+/**
+ * 这一版是否命中关键词。
+ *
+ * 检索范围：intro + 各小节标题 + 各小节正文。
+ * **不搜版本号与日期** —— 想按版本找直接看标题就行，
+ * 把 "2.8" 当关键词会命中的版本太多，反而干扰。
+ */
+private fun AppAnnouncement.Release.matches(keyword: String): Boolean {
+    fun String.hit() = contains(keyword, ignoreCase = true)
+    if (intro.hit()) return true
+    return sections.any { section ->
+        section.title.hit() || section.lines.any { it.hit() }
+    }
+}
+
+/**
+ * 这一版里**命中了关键词的正文行**（用于收起状态的摘要预览）。
+ *
+ * ⚠️ 返回的是"可以直接展示的文本"，首尾的空格与列表符号已去掉；
+ * 命中小节标题时把**标题**也带上 —— 否则用户看到一行正文，
+ * 不知道它属于哪个小节的。
+ *
+ * ⚠️ 最多返回 [limit] 条：命中十几行时全列出来会把列表撑开，
+ * 而摘要的作用是"让用户判断值不值得展开"，不是给他看全文。
+ */
+fun AppAnnouncement.Release.matchingLines(keyword: String, limit: Int = 3): List<String> {
+    val needle = keyword.trim()
+    if (needle.isEmpty()) return emptyList()
+
+    fun String.hit() = contains(needle, ignoreCase = true)
+
+    val result = mutableListOf<String>()
+    if (intro.hit()) result += intro
+
+    for (section in sections) {
+        if (result.size >= limit) break
+        if (section.title.hit()) {
+            /*
+             * 命中的是标题：把标题本身列出来。
+             * 前缀加「#」让它在视觉上与正文行区分开（渲染时会用主色）。
+             */
+            result += "# " + section.title
+        }
+        for (line in section.lines) {
+            if (result.size >= limit) break
+            if (line.hit()) result += line
+        }
+    }
+    return result
+}

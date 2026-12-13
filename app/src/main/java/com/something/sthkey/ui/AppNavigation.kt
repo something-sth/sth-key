@@ -119,6 +119,30 @@ object SubRoutes {
      */
     const val CAPTURE_MODE = "capture_mode"
 
+    /**
+     * **说明文档**（「疑难杂症」栏里点进来）；路径形如 doc/{docId}。
+     *
+     * ============================================================
+     * ⚠️ 为什么是"一页 + 参数"而不是每份文档一条路由
+     * ============================================================
+     * 文档会长（权限说明十几个小节），将来还会加。每份都写一条
+     * `const val` + 一个 `composable{}`，加第三份时就要改三处。
+     *
+     * 用带参数的路径 `doc/{docId}` 后，加新文档只需要：
+     * 1. 在 [DocId] 里加一项；
+     * 2. 在 [settingsDocs] 里加它的正文。
+     *
+     * ⚠️ 内容用**常量**而不是读 assets：见 `DocsContent.kt` 顶部说明。
+     */
+    const val DOC = "doc"
+
+    /** 文档 id 的路径参数名 */
+    const val ARG_DOC_ID = "docId"
+
+    /** 打开某份文档的完整路径 */
+    fun doc(docId: String): String = "$DOC/$docId"
+
+
     /** 配置编辑页；路径形如 config_editor/{configId} */
     const val CONFIG_EDITOR = "config_editor"
 

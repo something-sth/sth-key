@@ -3,6 +3,7 @@ package com.something.sthkey.data.config
 import com.something.sthkey.domain.config.ColorSet
 import com.something.sthkey.domain.config.Opacity
 import com.something.sthkey.domain.config.ShadowMode
+import com.something.sthkey.domain.config.TextOutline
 import com.something.sthkey.domain.config.TextShadow
 import com.something.sthkey.domain.config.migratedOutlineColors
 
@@ -125,6 +126,12 @@ internal object AppearanceCodec {
             textDown = textDown,
             outlineUp = outlineUp,
             outlineDown = outlineDown,
+            /*
+             * 文字描边（2026-12-12 新增）：老配置没有这两个字段，
+             * 缺失时**跟随键帽色**（而不是文字色）—— 与 `ColorSet` 的默认值一致。
+             */
+            textOutlineUp = json.long("textOutlineUp", keyUp).and(0xFFFFFF),
+            textOutlineDown = json.long("textOutlineDown", keyDown).and(0xFFFFFF),
             // 阴影是这一版新增的，老配置没有；默认跟随文字色
             shadowUp = json.long("shadowUp", textUp).and(0xFFFFFF),
             shadowDown = json.long("shadowDown", textDown).and(0xFFFFFF),
@@ -177,6 +184,9 @@ internal object AppearanceCodec {
             textDown = read("textDown", "text", upText),
             outlineUp = upOutline,
             outlineDown = read("outlineDown", "outline", upOutline),
+            // 文字描边（2026-12-12 新增）：老配置一律用默认 100%
+            textOutlineUp = read("textOutlineUp", null, defaults.textOutlineUp),
+            textOutlineDown = read("textOutlineDown", null, defaults.textOutlineDown),
             // 阴影是新增的，老配置一律用默认值
             shadowUp = read("shadowUp", null, defaults.shadowUp),
             shadowDown = read("shadowDown", null, defaults.shadowDown),
@@ -198,6 +208,29 @@ internal object AppearanceCodec {
             mode = ShadowMode.fromId(json.string("mode", defaults.mode.id).takeIf { it.isNotBlank() }),
             size = json.float("size", defaults.size)
                 .coerceIn(TextShadow.SIZE_MIN, TextShadow.SIZE_MAX),
+        )
+    }
+
+    /*
+     * ============================================================
+     * 文字描边（2026-12-12 新增）
+     * ============================================================
+     */
+
+    /**
+     * 解析**文字描边**开关与粗细。
+     *
+     * ⚠️ 与 `outline`（键帽描边）是两个独立字段，键名也刻意不同：
+     * 键帽描边沿用 `outline`（写在用户配置里，不能改），
+     * 文字描边用 `textOutline` —— 一眼能分清，不会互相覆盖。
+     */
+    fun textOutline(json: Reader?): TextOutline {
+        val defaults = TextOutline()
+        if (json == null) return defaults
+        return TextOutline(
+            enabled = json.boolean("enabled", defaults.enabled),
+            width = json.float("width", defaults.width)
+                .coerceIn(TextOutline.WIDTH_MIN, TextOutline.WIDTH_MAX),
         )
     }
 }

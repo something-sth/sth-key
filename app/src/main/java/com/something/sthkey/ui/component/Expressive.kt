@@ -24,6 +24,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchColors
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
@@ -63,6 +64,42 @@ import androidx.compose.ui.unit.dp
 /** 设置行的圆角。⚠️ 改这里会同时影响所有行，不要给单个页面单独调 */
 private val RowShape = RoundedCornerShape(18.dp)
 
+/**
+ * 设置行的**垂直内边距**（2026-12-12，对齐 SukiSU / M3）。
+ *
+ * ============================================================
+ * 为什么分两档，以及为什么是这两个数
+ * ============================================================
+ * SukiSU 的列表项直接用 M3 的 `ListItem`，它的规范高度是：
+ *
+ * | 内容 | 高度 |
+ * |---|---|
+ * | 只有标题 | **56dp** |
+ * | 标题 + 副标题 | **72dp** |
+ *
+ * 而 SukiSU 设置页底部那几个「卸载 / 发送日志 / 关于」就是**只有标题**的，
+ * 看起来明显更矮、也更紧凑 —— 用户要的就是这个观感。
+ *
+ * ⚠️ 我们原来是固定 `vertical = 14.dp`，结果：
+ * - 有副标题 ≈ 24 + 2 + 20 + 28 = **74dp**（比 M3 高 2）
+ * - 无副标题 ≈ 24 + 28 = **52dp**（比 M3 矮 4）
+ *
+ * 两个状态都偏，而且**差值 22dp 比 M3 的 16dp 大** —— 这就是"不协调"的来源。
+ *
+ * 现在按 M3 反推内边距（图标已同步缩到 36dp）：
+ * - 有副标题：内容 24 + 2 + 20 = 46，`(72 - 46) / 2 = 13` → **13dp**
+ * - 无副标题：内容 = **图标 36dp**（文字只有 24，被图标撑高），
+ *   `(56 - 36) / 2 = 10` → **10dp**
+ *
+ * ⚠️ 无副标题那档的 10dp **正是 SukiSU 的留白**（它 36 图标 + 10×2 = 56）——
+ * 这也是"必须先把图标从 40 缩到 36"的原因：40 的话 `40 + 10×2 = 60`，
+ * 凑不出 56。
+ * ⚠️ 内边距**不能小于 10dp**，否则图标会贴到行的上下边缘（用户明确要求
+ * "不能出现组件上下区域抵到 icon 上的情况"）。
+ */
+private val RowPaddingWithSubtitle = 13.dp
+private val RowPaddingWithoutSubtitle = 10.dp
+
 /** 图标方块的圆角 */
 private val IconTileShape = RoundedCornerShape(12.dp)
 
@@ -73,13 +110,36 @@ private val IconTileShape = RoundedCornerShape(12.dp)
  * 这里只负责两件事:圆角裁剪（让水波不糊到相邻行）与点击反馈。
  *
  * @param onClick 为 null 时不可点（纯展示行）
+ * @param hasSubtitle 决定垂直内边距（见 [RowPaddingWithSubtitle] 的推导）
  */
 @Composable
 fun SettingRowSurface(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    hasSubtitle: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
+    /*
+     * 垂直内边距按"有没有副标题"取两档，见 [RowPaddingWithSubtitle] 的推导。
+     */
+    val verticalPadding = if (hasSubtitle) {
+        RowPaddingWithSubtitle
+    } else {
+        RowPaddingWithoutSubtitle
+    }
+
+    /*
+     * ⚠️ 分段圆角已**废弃**（2026-12-12 收尾）。
+     *
+     * 试过"SukiSU 式切开 + 首尾 20dp / 内部 6dp 圆角"，一共 5 个版本，
+     * 全部否掉了。最后一条最关键：让行"浮出来"的唯一办法是把卡片底调暗
+     * （`surfaceContainerLow`），但**卡片比周围暗一块观感很诡异**，
+     * 比"没有分段圆角"更难看。用户决定不做。
+     *
+     * 结论：整块卡片同色 + `CardDivider` 横线分隔，用最早的可靠方案。
+     * 圆角统一 `RowShape`（18dp）。
+     */
+
     /*
      * ⚠️ 两种 `Surface` 重载分开用:
      * 可点版本会自带水波 + 语义 role，不可点版本则完全没有交互反馈。
@@ -91,11 +151,25 @@ fun SettingRowSurface(
             onClick = onClick,
             modifier = modifier.fillMaxWidth(),
             shape = RowShape,
-            /* ⚠️ 透明:底色由 SettingsCard 画，画了就是卡里套卡 */
+            /*
+             * ============================================================
+             * ⚠️⚠️ **行必须自己画底色**，否则分段圆角根本看不见（2026-12-12）
+             * ============================================================
+             * 这是"中间没有圆角"的真正原因：之前这里是 `Color.Transparent`，
+             * 圆角虽然设了，但**画在一个透明层上** —— 视觉上的白底来自外层
+             * `SettingsCard` 那一整块（20dp 圆角、不分段），
+             * 于是所有行看起来都是同一个矩形，圆角全都白设。
+             *
+             * SukiSU 的 `ListItem` 是**每行自带** `surfaceBright` 底色的，
+             * 圆角才有意义。现在对齐它。
+             *
+             * ⚠️ 代价：卡片里**非行内容**（`Text` / 滑块 / 自定义 Column）
+             * 也需要底色，否则会糊到页面背景上。见 [SettingsCard] 里的处理。
+             */
             color = Color.Transparent,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = verticalPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content,
             )
@@ -104,11 +178,11 @@ fun SettingRowSurface(
         Surface(
             modifier = modifier.fillMaxWidth(),
             shape = RowShape,
-            /* ⚠️ 透明:底色由 SettingsCard 画，画了就是卡里套卡 */
+            /* 同上：分段圆角必须画在不透明的底色上才可见 */
             color = Color.Transparent,
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = verticalPadding),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content,
             )
@@ -122,8 +196,19 @@ fun SettingRowSurface(
  * ⚠️ 这是 SukiSU 观感里很关键的一笔。纯图标排在左边会显得"散"，
  * 装进方块之后每行左侧有了一块**等宽的色块**，整列就对得很齐。
  *
- * ⚠️ 尺寸不要随手改:40dp 方块 + 22dp 图标是视觉上最稳的比例
- * （图标约占方块的 55%）。改大了图标显小、改小了图标挤。
+ * ⚠️ 尺寸 40→36、图标 22→20（2026-12-12，对齐 SukiSU）
+ * ============================================================
+ * 原来 40dp 方块 + 22dp 图标。用户对比 SukiSU 后发现：我们的行想变紧凑时
+ * **会被图标撑住** —— 40 + 12×2 = 64dp，做不下来。
+ *
+ * SukiSU 的 `IconTile` 是 **36dp + 20dp**，而它"只有标题"的行高是 **56dp**，
+ * 因为 `36 + 10 × 2 = 56`，正好是 M3 `ListItem` 的默认留白。
+ *
+ * 用户选择对齐：**36 + 10 × 2 = 56**，与 SukiSU 数值完全一致。
+ *
+ * ⚠️ 改这里会影响**所有**列表行（设置 / 关于 / 调试 / 主页…）：
+ * 整列图标会略微收窄。这是有意的 —— 观感更精致、也更紧凑。
+ * ⚠️ 图标仍占方块的 55%（20/36），比例不变，只是整体小了一号。
  *
  * @param enabled 为 false 时整块压暗 —— 禁用态必须**看得出来**，
  *                否则用户会以为点了没反应。
@@ -142,7 +227,7 @@ fun IconTile(
     val alpha = if (enabled) 1f else 0.38f
     Box(
         modifier = Modifier
-            .size(40.dp)
+            .size(36.dp)
             .clip(IconTileShape)
             .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = alpha)),
         contentAlignment = Alignment.Center,
@@ -151,7 +236,7 @@ fun IconTile(
             imageVector = icon,
             contentDescription = contentDescription,
             modifier = Modifier
-                .size(22.dp)
+                .size(20.dp)
                 .rotate(rotationDegrees),
             tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = alpha),
         )

@@ -38,26 +38,30 @@ object StyleId {
     const val CUSTOM_KEY = "custom_key"
 
     /**
-     * 手柄样式一：两个摇杆 + 方向键 + YXAB 圆形按键。
-     *
-     * ============================================================
-     * ⚠️ 命名里的序号是**预设编号**，不是"第几代"
-     * ============================================================
-     * `gamepad1` / `gamepad2` 是两套**并列的预设**（布局不同，没有优劣）。
-     * 以后再加预设就顺着排 `gamepad3`、`gamepad4` —— 这样一眼能看出
-     * 它们是同一族，而不用去读注册表。
-     *
-     * ⚠️ 同样的**一旦发布就不能改**（会被写进用户配置里）。
-     */
-    const val GAMEPAD1 = "gamepad1"
-
-    /**
-     * 手柄样式二：两个**方形**摇杆 + 一条长条键 + LMB/RMB。
+     * 手柄样式：两个**方形**摇杆 + 一条长条键 + LMB/RMB。
      *
      * 布局按手柄的"标准"思路摆（左摇杆当 WASD、右摇杆当视角，
      * 下面是空格与鼠标键）。
+     *
+     * ============================================================
+     * ⚠️ 2026-12-12：历史遗留的 `gamepad1` 已删除，`gamepad2` 更名为 `gamepad`
+     * ============================================================
+     * 用户原话:"gamepad1 其实是历史遗留……这玩意我早就想删了，
+     * 顺便把现在的 gamepad2 改成 gamepad"。
+     *
+     * **迁移**：老配置里写的是 `"gamepad2"`，读取时由
+     * [OverlayStyleRegistry.migrateStyleId] 换成 `"gamepad"`，
+     * 用户无感；重新保存后写的才是新值。
      */
-    const val GAMEPAD2 = "gamepad2"
+    const val GAMEPAD = "gamepad"
+
+    /**
+     * 老 id（`gamepad2`）—— **只用于读取老配置**。
+     *
+     * ⚠️ 不要在任何地方把它当成"有效样式 id"使用：
+     * 写出去的一律是 [GAMEPAD]。
+     */
+    const val LEGACY_GAMEPAD2 = "gamepad2"
 
     /**
      * **触屏**样式：按屏幕上的触摸区域输出，与物理按键无关。
@@ -89,7 +93,6 @@ data class OverlayBaseSize(
  *
  * @param id          持久化标识，不可变
  * @param label       显示名称
- * @param description 一句话说明（配置列表的副标题、新建配置弹窗里都会用到）
  * @param enabled     是否已实现；false 时在 UI 上置灰不可选
  * @param iconKey     UI 图标标识。样式层不认识 Compose 的图标类型，
  *   用一个字符串让 UI 层自己映射，避免 domain 依赖 ui。
@@ -103,7 +106,6 @@ data class OverlayBaseSize(
 data class OverlayStyleDescriptor(
     val id: String,
     val label: String,
-    val description: String,
     val enabled: Boolean,
     val iconKey: String,
     val baseSize: (KeyStrokesConfig, Map<String, Int>) -> OverlayBaseSize,
@@ -177,7 +179,6 @@ object OverlayStyleRegistry {
                  * 落到"未知样式"的兜底分支上。
                  */
                 label = "键盘",
-                description = "按键显示：可自定义键位、颜色、不透明度、圆角",
                 enabled = true,
                 iconKey = ICON_KEYBOARD,
                 category = StyleCategory.KEYBOARD,
@@ -201,65 +202,32 @@ object OverlayStyleRegistry {
 
         /*
          * ============================================================
-         * ⚠️ gamepad1 暂时**下线**
+         * 2026-12-12：`gamepad1` 已**彻底删除**
          * ============================================================
-         * 用户的原话:"gamepad1 配置暂时先不考虑了，先注释掉吧回头有时间再做，
-         * 我们现在主要做 gamepad2"。
+         * 它原本被注释下线、只剩 `Gamepad1Content` 一份没人调的渲染代码。
+         * 用户原话:"gamepad1 其实是历史遗留，当时想做两种手柄配置但是这种我懒得搞
+         * 所以就没了，这玩意我早就想删了"。
          *
-         * 它现在**只剩渲染代码**（`Gamepad1Content`），而 gamepad2 已经
-         * 走"键盘布局 + 摇杆"那条路并且有了完整的专属设置 ——
-         * 两个样式并存会让每次改摇杆都要改两处。
-         *
-         * ⚠️ 所以 `Gamepad1Content` / `GamepadLayout` 暂时**没有调用方**，
-         * 但**不要删** —— 回头重新上线时直接取消注释即可。
-         * （它引用的 `Joystick` 仍然在编译，不会因为没人用而失效。）
-         *
-         * ⚠️ 重新上线时记得:把 `Gamepad1Content` 里那两处
-         * `JoystickStyle()` 改成读 `config.joystick`，
-         * 否则 gamepad1 的摇杆会忽略用户的摇杆设置。
-         *///         register(
-//             OverlayStyleDescriptor(
-//                 id = StyleId.GAMEPAD1,
-//                 label = "手柄",
-//                 description = "两个摇杆 + 方向键 + YXAB 圆形按键",
-//                 enabled = true,
-//                 iconKey = ICON_GAMEPAD,
-//                 category = StyleCategory.GAMEPAD,
-//                 /*
-//                  * ⚠️ 尺寸**固定**，不随配置内容变。
-//                  *
-//                  * 与键盘样式不同:手柄样式的布局是定死的（两个摇杆 + 方向键
-//                  * + 四个圆键），没有"开 CPS 多一行"这种事。
-//                  * 所以不需要 `cpsBySlot` 参与计算。
-//                  */
-//                 baseSize = { _, _ ->
-//                     OverlayBaseSize(GamepadLayout.BASE_WIDTH, GamepadHeights.ONE)
-//                 },
-//             ),
-//         )
+         * 删掉的东西：`Gamepad1Content`、`GamepadLayout`、`GamepadHeights`
+         * （后两者的摇杆比例常量已挪进 `Joystick.kt` 的 `StickGeometry`）。
+         * 老配置里若有 `styleId = "gamepad1"`，读取时回落默认样式（本就没有注册过）。
+         */
 
         register(
             OverlayStyleDescriptor(
-                id = StyleId.GAMEPAD2,
+                id = StyleId.GAMEPAD,
                 /*
-                 * ⚠️ 显示名从「标准」改成了「手柄」。
-                 *
-                 * 用户的原话:"之前手柄栏的配置是「标准」字样，但我感觉
-                 * 不是很方便表达，现在还没有加其他手柄样式，所以把「标准」
-                 * 字样改成「手柄」吧，这样也比较统一、直观"。
-                 *
-                 * ⚠️ 只改**显示名** —— `id` 是 `gamepad2`，
-                 * 它写在用户配置里，**永远不要动**。
+                 * 显示名一直是「手柄」；id 在 2026-12-12 从 `gamepad2` 改成 `gamepad`
+                 * （老值由 [OverlayStyleRegistry.migrateStyleId] 迁移）。
                  */
                 label = "手柄",
-                description = "键盘布局，WASD 那块换成左摇杆",
                 enabled = true,
                 iconKey = ICON_GAMEPAD,
                 category = StyleCategory.GAMEPAD,
                 /*
                  * ⚠️ 尺寸**与键盘样式同源**，因为布局本来就是同一个。
                  *
-                 * `KeyLayout.keys()` 在 gamepad2 下只把 WASD 换成摇杆槽位，
+                 * `KeyLayout.keys()` 在 `gamepad` 下只把 WASD 换成摇杆槽位，
                  * 所以宽度就是 `BASE_WIDTH`、高度就是 `baseHeight()`
                  * —— 与键盘样式调的是**同一个函数**。
                  *
@@ -287,7 +255,6 @@ object OverlayStyleRegistry {
             OverlayStyleDescriptor(
                 id = StyleId.KEYBOARD_CAT,
                 label = "LIVE 2D",
-                description = "键盘猫 / Live2D 模型，跟随按键与鼠标动作",
                 enabled = true,
                 iconKey = ICON_LIVE2D,
                 category = StyleCategory.GENERAL,
@@ -323,7 +290,6 @@ object OverlayStyleRegistry {
             OverlayStyleDescriptor(
                 id = StyleId.CUSTOM_KEY,
                 label = "自定义 Key",
-                description = "自己摆放按键与文本组件：位置、大小、颜色、对齐全部可调",
                 enabled = true,
                 iconKey = ICON_CUSTOM,
                 category = StyleCategory.GENERAL,
@@ -348,7 +314,6 @@ object OverlayStyleRegistry {
             OverlayStyleDescriptor(
                 id = StyleId.TOUCHING,
                 label = "触屏",
-                description = "在屏幕上划出触摸区域：一块当移动轮盘，其余滑动当视角",
                 enabled = true,
                 iconKey = ICON_TOUCH,
                 category = StyleCategory.TOUCH,
@@ -363,7 +328,7 @@ object OverlayStyleRegistry {
                  * 届时与 [StyleId.CUSTOM_KEY] 那条路子一样用 `CustomLayout.bounds`。
                  *
                  * ⚠️ 布局层与这里**必须用同一个函数**，否则会出现"窗口很大、
-                 * 内容缩在一角"（手柄那边为这件事踩过一次，见 GAMEPAD2 的注释）。
+                 * 内容缩在一角"（手柄那边为这件事踩过一次，见 GAMEPAD 的注释）。
                  */
                 baseSize = { config, cpsBySlot ->
                     OverlayBaseSize(
@@ -405,11 +370,32 @@ object OverlayStyleRegistry {
 
     fun find(id: String): OverlayStyleDescriptor? = descriptors[id]
 
+    /**
+     * 老配置里 `styleId` 的**兼容映射**（2026-12-12）。
+     *
+     * ============================================================
+     * 目前只有一条：`gamepad2` → `gamepad`
+     * ============================================================
+     * 手柄样式原来叫 `gamepad2`（还有一个已删除的 `gamepad1`），
+     * 现在统一叫 `gamepad`。老配置里写的是 `"gamepad2"`，
+     * 不映射的话会被 [resolveOrDefault] 当成"未知样式"回落到键盘样式 ——
+     * 用户升级后会看到手柄配置变成了键盘布局，以为配置坏了。
+     *
+     * ⚠️ 这个函数**只做读取时的翻译**：解码出来的 `config.styleId`
+     * 已经是新值，重新保存时写出去的自然也是新值。
+     */
+    fun migrateStyleId(id: String): String = when (id) {
+        StyleId.LEGACY_GAMEPAD2 -> StyleId.GAMEPAD
+        else -> id
+    }
+
     /** 未知或未实现的样式一律回落到默认样式，避免配置损坏导致界面空白 */
-    fun resolveOrDefault(id: String): OverlayStyleDescriptor =
-        descriptors[id]?.takeIf { it.enabled }
+    fun resolveOrDefault(id: String): OverlayStyleDescriptor {
+        val migrated = migrateStyleId(id)
+        return descriptors[migrated]?.takeIf { it.enabled }
             ?: descriptors[StyleId.KEYSTROKES]
             ?: error("默认样式未注册")
+    }
 
     /**
      * 解析某个配置的内容尺寸。

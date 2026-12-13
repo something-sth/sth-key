@@ -36,6 +36,13 @@ import org.junit.Test
  */
 class KeyToCustomConverterTest {
 
+    /**
+     * ⚠️ CPS 不再有开关字段（2026-12-12），改成**键位文字里写占位符**。
+     *
+     * `cpsMode` 的语义保留在这里只为让老用例读起来不变：
+     * - 1 → `LMB(cps2)`
+     * - 3 → `LMB\nCPS: (cps)`
+     */
     private fun keyConfig(
         showShift: Boolean = false,
         showMouse: Boolean = true,
@@ -47,8 +54,19 @@ class KeyToCustomConverterTest {
         styleId = StyleId.KEYSTROKES,
         showShiftKey = showShift,
         showMouseButtons = showMouse,
-        mouseCpsEnabled = cpsEnabled,
-        mouseCpsMode = cpsMode,
+        keyMappings = (if (!cpsEnabled) {
+            defaultKeyMappings()
+        } else {
+            defaultKeyMappings().map { mapping ->
+                if (mapping.id != "LMB") {
+                    mapping
+                } else if (cpsMode == 1) {
+                    mapping.copy(displayText = "LMB(cps2)")
+                } else {
+                    mapping.copy(displayText = "LMB\\nCPS: (cps)")
+                }
+            }
+        }),
     )
 
     private fun convert(config: KeyStrokesConfig) =
@@ -73,7 +91,7 @@ class KeyToCustomConverterTest {
             KeyStrokesConfig(
                 id = "pad",
                 name = "手柄",
-                styleId = StyleId.GAMEPAD2,
+                styleId = StyleId.GAMEPAD,
             ),
         )
 
@@ -92,7 +110,7 @@ class KeyToCustomConverterTest {
 
         /* 与布局槽位逐个对齐：转换后的位置必须与悬浮窗上原来的一致 */
         val boxes = KeyLayout.keys(
-            KeyStrokesConfig(id = "pad", name = "手柄", styleId = StyleId.GAMEPAD2),
+            KeyStrokesConfig(id = "pad", name = "手柄", styleId = StyleId.GAMEPAD),
         )
         val leftBox = boxes.first { it.slotId == KeyLayout.Id.JOYSTICK_LEFT }
         val rightBox = boxes.first { it.slotId == KeyLayout.Id.JOYSTICK_RIGHT }
@@ -409,8 +427,8 @@ class KeyToCustomConverterTest {
             CustomLayout.hasCpsPlaceholder(lmb.label),
         )
         assertTrue(
-            "说明里要如实讲清两行是怎么保留的，实际：${result.notes}",
-            result.notes.any { it.contains("模式 3") },
+            "说明里要如实讲清 CPS 去哪了，实际：${result.notes}",
+            result.notes.any { it.contains("CPS") },
         )
     }
 

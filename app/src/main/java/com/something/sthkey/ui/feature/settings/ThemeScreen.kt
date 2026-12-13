@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Subject
 import androidx.compose.material.icons.rounded.ViewCarousel
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material3.Icon
@@ -76,6 +77,7 @@ import com.something.sthkey.ui.component.ScrollableScreen
 import com.something.sthkey.ui.component.SectionHeader
 import com.something.sthkey.ui.component.SectionHint
 import com.something.sthkey.ui.component.SettingDropdownItem
+import com.something.sthkey.ui.component.SettingSubtitlesVisibility
 import com.something.sthkey.ui.component.SettingsCard
 import com.something.sthkey.ui.component.SwitchItem
 import com.something.sthkey.ui.theme.rememberEffectiveSeed
@@ -109,6 +111,14 @@ fun ThemeScreen(
 ) {
     val systemDark = isSystemInDarkTheme()
     val dark = viewModel.appearanceColorMode.isDark(systemDark)
+
+    /*
+     * 「显示设置项说明」开关要写 `AppPrefs`（唯一真源），
+     * 同时更新 `SettingSubtitlesVisibility` 让**当前页面立刻重组**。
+     */
+    val prefs = com.something.sthkey.core.prefs.AppPrefs.get(
+        androidx.compose.ui.platform.LocalContext.current,
+    )
 
     var showCustomColor by remember { mutableStateOf(false) }
 
@@ -236,8 +246,8 @@ fun ThemeScreen(
                         )
                     }
                     Text(
-                        text = "手机默认悬浮底栏，平板默认侧边底栏；" +
-                            "侧边栏下切换页面直接跳转，不做滚动动画。",
+                        /* 精简：「手机悬浮、平板侧边」已说明形态，后半句是行为细节 */
+                        text = "手机悬浮、平板侧边",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -259,14 +269,13 @@ fun ThemeScreen(
             }
         }
 
-        item {
-            Text(
-                text = "底栏预览可点，改完立即生效。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
-            )
-        }
+        /*
+         * A 方案删除项（2026-12-12）：原来这里有一行
+         * 「底栏预览可点，改完立即生效。」
+         *
+         * 用户判断：点预览是**附加功能**，点不点都不影响使用 ——
+         * 属于 skill 里"解释交互本身"的废话，直接删。
+         */
 
         /* ---------------- 页面缩放 ---------------- */
         item {
@@ -302,7 +311,7 @@ fun ThemeScreen(
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Text(
-                                text = "整体缩放设置界面，松手后生效",
+                                text = "松手后生效",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -324,6 +333,21 @@ fun ThemeScreen(
                         steps = 0,
                     )
                 }
+            }
+        }
+
+        /* ---------------- 显示设置项说明 ---------------- */
+        item {
+            SettingsCard {
+                SwitchItem(
+                    title = "显示设置项说明",
+                    subtitle = "关掉后各设置项只显示标题",
+                    leadingIcon = Icons.Rounded.Subject,
+                    checked = SettingSubtitlesVisibility.enabled,
+                    onCheckedChange = { enabled ->
+                        SettingSubtitlesVisibility.set(prefs, enabled)
+                    },
+                )
             }
         }
     }

@@ -174,11 +174,23 @@ class TouchKeyLightingTest {
          * 不依赖行号，也不怕注释里提到这些名字。
          */
         val lines = source.lines()
+        /*
+         * 起点：**第一行**提到 `current.styleId == StyleId.TOUCHING` 的 `if`/`else if`。
+         *
+         * ⚠️ 2026-12-12 调整：原来只认 `} else if (...)`。那时触屏前面
+         * 还有一个 `gamepad1` 分支；该分支随历史遗留代码删除后，
+         * 触屏变成了这一串里的**第一个**分支（`if (...)`），
+         * 于是按旧写法永远找不到起点。
+         * 现在同时接受 `if (` 与 `} else if (`，并且要求它带着触屏条件。
+         */
         val startLine = lines.indexOfFirst {
-            it.trimStart().startsWith("} else if (current.styleId == StyleId.TOUCHING)")
+            val t = it.trimStart()
+            (t.startsWith("} else if (current.styleId == StyleId.TOUCHING)") ||
+                t.startsWith("if (current.styleId == StyleId.TOUCHING)"))
         }
         assertTrue(
-            "找不到触屏分支的起点（`} else if (current.styleId == StyleId.TOUCHING) {`）",
+            "找不到触屏分支的起点" +
+                "（`if / else if (current.styleId == StyleId.TOUCHING) {`）",
             startLine >= 0,
         )
         val endLine = lines.withIndex()

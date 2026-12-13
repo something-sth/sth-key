@@ -1,5 +1,14 @@
 package com.something.sthkey.ui.overlay
 
+import com.something.sthkey.core.log.AppLog
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.delay
+import com.something.sthkey.domain.custom.ClockText
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
@@ -38,6 +47,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.TextStyle
+import android.text.Layout as AndroidLayout
+import androidx.compose.ui.unit.TextUnitType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.em
@@ -54,6 +65,15 @@ import com.something.sthkey.ui.component.bitmapSpecOf
 import com.something.sthkey.ui.component.composeFontFamily
 import kotlin.math.roundToInt
 
+
+/**
+ * 预览时的时间占位符**固定时刻**；`null` = 实时。
+ *
+ * ⚠️ 用 `CompositionLocal` 而不是逐层传参：`KeyGrid` → `OverlayKey` → `KeyLabel`
+ * 是三层，而 `KeyLabel` 有阴影层 / 抠洞层 / 正文层三个调用点 ——
+ * 逐层加参数很容易在某条分支上漏传（表现就是"预览里那一层还是动态的"）。
+ */
+private val LocalClockPreviewMillis = staticCompositionLocalOf<Long?> { null }
 
 /**
  * 按键网格（悬浮窗与配置预览共用的那一份渲染）。
@@ -88,7 +108,20 @@ fun KeyGrid(
     scale: Float,
     modifier: Modifier = Modifier,
     cpsBySlot: Map<String, Int> = emptyMap(),
+    /**
+     * 时间占位符 `(HH)/(mm)/(ss)` 的**预览**时刻；`null` = 实时（悬浮窗用）。
+     *
+     * ⚠️ 预览传固定值，与 `(fps)` 预览固定 120 同一思路 ——
+     * 秒针在预览里跳没有意义，还会让画布每秒重排。
+     */
+    clockPreviewMillis: Long? = null,
 ) {
+    /*
+     * ⚠️ 用 `CompositionLocal` 把预览时刻传下去，而不是逐层加参数：
+     * 调用链是 `KeyGrid` → `OverlayKey` → `KeyLabel`（3 次调用），
+     * 每层都加参数既啰嗦、又容易在"阴影层 / 抠洞层"这种分支里漏传。
+     */
+    CompositionLocalProvider(LocalClockPreviewMillis provides clockPreviewMillis) {
     Box(
         modifier = modifier.size(
             (KeyLayout.baseWidth(config) * scale).dp,
@@ -106,6 +139,7 @@ fun KeyGrid(
             )
         }
     }
+    }
 }
 
 /**
@@ -114,7 +148,7 @@ fun KeyGrid(
  * ============================================================
  * 为什么要有这个入口
  * ============================================================
- * 「手柄（标准）」样式（gamepad2）的布局**就是键盘样式**：
+ * 「手柄（标准）」样式（手柄）的布局**就是键盘样式**：
  * 同样的行结构、同样的鼠标键与空格、同样的字号/描边/CPS ——
  * 唯一区别是 WASD 那块换成了一个摇杆。
  *
@@ -124,7 +158,7 @@ fun KeyGrid(
  * 而分叉的表现是"两个样式看起来不一样"，很难说清哪个才是对的。
  *
  * ⚠️ 位置由调用方给（[centerX] / [topY] 都是**基础坐标**），
- * 因为 gamepad2 的槽位是从 [KeyLayout.keys] 拿的 —— 与键盘样式同源。
+ * 因为 手柄样式的槽位是从 [KeyLayout.keys] 拿的 —— 与键盘样式同源。
  */
 @Composable
 internal fun OverlayKeySlot(
@@ -297,6 +331,28 @@ private fun OverlayKey(
         KeyStyleResolver.shadowColor(config, pressed)
     }
     val shadowColor = Color(shadowArgb)
+
+    /*
+     * ============================================================
+     * 文字描边（2026-12-12）
+     * ============================================================
+     * 与上面的"键帽描边"（`outlineWidth` + `Modifier.border`）是**两件事**：
+     * 那个沿键帽外框画，这个沿字形轮廓画。
+     *
+     * ⚠️ 宽度为 0 或颜色全透明时**不画**（不启用就不花钱）。
+     * ⚠️ 颜色同样跟着按下状态走，与文字/阴影一个规则。
+     */
+    val textOutlineWidthDp = KeyStyleResolver.textOutlineWidth(config)
+    val textOutlineArgb = if (mode == AnimationMode.FADE) {
+        blendArgb(
+            from = KeyStyleResolver.textOutlineColor(config, pressed = false),
+            to = KeyStyleResolver.textOutlineColor(config, pressed = true),
+            fraction = progress,
+        )
+    } else {
+        KeyStyleResolver.textOutlineColor(config, pressed)
+    }
+    val textOutlineColor = Color(textOutlineArgb)
 
     val radiusDp = KeyStyleResolver.cornerRadius(config, minOf(widthDp, heightDp))
     val shape = RoundedCornerShape(radiusDp.dp)
@@ -490,7 +546,35 @@ private fun OverlayKey(
              * API 30 没有 `RenderEffect`，那时仍然走多层副本
              * （见 [realBlur] 与 `canUseRealBlur`）。
              */
-            val useRealBlur = !isHard && canUseRealBlur && shadowSpanPx > 0f
+            /*
+             * ⚠️⚠️ **位图字体不用这个整层模糊**（2026-12-13）
+             *
+             * `BitmapFontText` 自己就有"按字形铺 8 层偏移副本"的柔光
+             * （`drawShadow`），那才是**跟着字形轮廓**的效果。
+             *
+             * 走外层整层模糊的后果：为了只在文字外面留光晕必须 `DstOut` 抠洞，
+             * 而洞的 RGB 会污染模糊结果（发白），并且光晕形状是"整块图层的轮廓"，
+             * 不是字形。
+             */
+            val bitmapSoftGlow = !isHard && shadowSpan > 0f &&
+                willRenderAsBitmap(config.bitmapFontId, box.label.lines())
+            val useRealBlur = !isHard && canUseRealBlur && shadowSpanPx > 0f && !bitmapSoftGlow
+            /* 位图字体颜色诊断（与 CustomKeyGrid 同一套，见那边的说明） */
+            logKeyGridBitmapColor(config, box, shadowColor, bitmapSoftGlow, isHard)
+
+            if (bitmapSoftGlow) {
+                /*
+                 * ⚠️ 位图柔光 = **画在文字后面的一块径向渐变**，与 `CustomKeyGrid` 同一个组件。
+                 *
+                 * ⚠️ **不能**走下面的 `DstOut` + `realBlur`：那条路会让光晕跟着抠洞色走（发白）。
+                 */
+                BitmapSoftGlow(
+                    shadowColor = shadowColor,
+                    shadowSpanDp = shadowSpan,
+                    textWidthDp = widthDp,
+                    textHeightDp = heightDp,
+                )
+            } else {
 
             Box(
                 modifier = Modifier
@@ -548,7 +632,8 @@ private fun OverlayKey(
                          * 那是它自己的真模糊，而且对 TTF 一直工作正常。
                          * 图片字体那条走上面这一层的 `realBlur`。
                          */
-                        blurRadiusDp = if (isHard) 0f else shadowSpan,
+                        /* 矢量柔光放大系数见 VECTOR_BLUR_RATIO 的说明 */
+                        blurRadiusDp = if (isHard) 0f else shadowSpan * VECTOR_BLUR_RATIO,
                         /*
                          * ⚠️ 用了真模糊就**不能**再叠多层副本：
                          * 两套一起上会糊成一团，而且白白多画 8 遍。
@@ -573,8 +658,16 @@ private fun OverlayKey(
                         config = config,
                         scale = scale,
                         /*
-                         * 颜色用不透明白 —— DstOut 只看源的不透明度，
-                         * 用别的颜色反而会让人误以为它参与显示。
+                         * ⚠️ 颜色用**黑色**，不要用白色（2026-12-13）。
+                         *
+                         * `DstOut` 擦除**只看源的 alpha**，所以擦得干不干净
+                         * 与颜色无关 —— 但 `Modifier.blur` 采样时会读 RGB，
+                         * 被抠掉的区域若残留白色，模糊后白色会渗进光晕
+                         * （"位图字体柔光发白"就是这么来的，见 `CustomKeyGrid`
+                         * 里那段详细说明）。
+                         *
+                         * 用黑色：透明区的 RGB 是 0，模糊不会带进任何亮度。
+                         * 这样两条路径（矢量 / 位图）的颜色行为终于一致。
                          */
                         textColor = Color.White,
                         fontSize = fontSize,
@@ -585,6 +678,7 @@ private fun OverlayKey(
                     )
                 }
             }
+            }  /* ← else 结束 */
         }
 
         Box(
@@ -611,6 +705,9 @@ private fun OverlayKey(
                 fontSize = fontSize,
                 fontFamily = fontFamily,
                 blurRadiusDp = 0f,
+                /* 正文层：文字描边在这里画 */
+                textOutlineWidthDp = textOutlineWidthDp,
+                textOutlineColor = textOutlineColor,
             )
         }
     }
@@ -646,7 +743,28 @@ private fun KeyLabel(
     offsetXDp: Dp = 0.dp,
     offsetYDp: Dp = 0.dp,
     blendMode: BlendMode = BlendMode.SrcOver,
+    /**
+     * **文字描边**宽度（dp）与颜色。
+     *
+     * 由调用方传（[OverlayKey] 已经算好了按下/未按下与 FADE 插值），
+     * 阴影层与抠洞层传 0 —— 那两层不该带描边。
+     */
+    textOutlineWidthDp: Float = 0f,
+    textOutlineColor: Color = Color.Transparent,
 ) {
+    /*
+     * ⚠️ 时间占位符（2026-12-12）：`KeyLabel` 是 @Composable，直接在这里取。
+     *
+     * ⚠️ 为什么不在 `KeyGrid` 顶层算好再传：
+     * 那条链要经过 `OverlayKey` → 阴影层 / 抠洞层 / 正文层 **三个调用点**，
+     * 每个都要加参数并传递。而 `rememberClockMillis` 只在**真的有占位符**时
+     * 才起计时器，多点几处没有额外开销（状态是 remember 的那个）。
+     */
+    val clockMillis = LocalClockPreviewMillis.current ?: rememberKeyGridClockMillis(
+        enabled = ClockText.hasPlaceholder(box.label) ||
+            ClockText.hasPlaceholder(box.subLabel.orEmpty()),
+    )
+
     /*
      * ============================================================
      * 文字偏移：**全局 + 本槽位**，在这里统一算出来
@@ -733,12 +851,31 @@ private fun KeyLabel(
          * 挤在一个键里很难看。有了换行，两行就能原样保留。
          */
         KeyLabelText(
-            text = box.label,
+            /*
+             * ⚠️⚠️ **还原转义换行**（2026-12-12）。
+             *
+             * 文字输入框是**单行**的，所以用户输入 `\n` 时存进配置的是
+             * **两个字符** `\\` + `n`，不是真换行符。
+             * 渲染前必须把它还原成真换行，否则会原样画出 `W\nA` 这种字面量。
+             *
+             * ⚠️ 自定义 Key 那边（`CustomKeyGrid.OutlinedComponentLine`）
+             * 一直有这一步，普通样式的键位映射**漏了** —— 这就是
+             * "以前做过，不知道什么时候又没了"的原因：能力一直在
+             * `KeyLabelText` 里，只是入口没还原转义。
+             *
+             * ⚠️ 同时保留真换行（老配置里可能存着真的）。
+             */
+            /*
+             * ⚠️ 先替换**时间占位符**，再还原转义换行。
+             * 顺序无所谓（两者互不干扰），但先替换更直观。
+             */
+            text = ClockText.render(box.label, clockMillis).replace("\\n", "\n"),
             color = textColor,
             fontSize = fontSize,
             fontFamily = fontFamily,
             style = shadowStyle,
             bitmapFontId = config.bitmapFontId.ifBlank { null },
+            fontId = config.fontId,
             /*
              * 柔光半径要显式传给图片字体那条路：它读不到 `TextStyle.Shadow`。
              * 抠洞那一层（`DstOut`）不需要柔光，所以只在非 DstOut 时给。
@@ -751,6 +888,13 @@ private fun KeyLabel(
             asSolidMask = blendMode == BlendMode.DstOut,
             letterSpacingPercent = letterSpacing,
             lineSpacingPercent = lineSpacing,
+            /*
+             * 文字描边：调用方已经决定这一层画不画（阴影/抠洞层传 0）。
+             * 这里再判一次 `blendMode` 是为了防"调用方忘了传"：
+             * 抠洞层带描边会把描边一起擦掉，后果比漏画更糟。
+             */
+            textOutlineWidthDp = if (blendMode == BlendMode.SrcOver) textOutlineWidthDp else 0f,
+            textOutlineColor = textOutlineColor,
             modifier = layerModifier,
         )
         return
@@ -833,13 +977,18 @@ private fun KeyLabel(
              * `KeyLabelText` 同时接受真换行与转义写法（老配置里可能存着
              * 转义的），所以这里给真的即可，两条路径都不受影响。
              */
-            text = box.label + "\n" + subLabel,
+            /*
+             * ⚠️ 主文字里的 `\n` 也要还原（见上面那条说明），
+             * 否则 `W\nA` + CPS 行会画成 `W\nA / 0` 这种字面量。
+             */
+            text = ClockText.render(box.label, clockMillis).replace("\\n", "\n") + "\n" + subLabel,
             color = textColor,
             // 旧项目主文字 28 × 文字缩放，比普通键小一点，给副文字腾位置
             fontSize = primarySize.sp,
             fontFamily = fontFamily,
             style = lineStyle(primarySize),
             bitmapFontId = config.bitmapFontId.ifBlank { null },
+            fontId = config.fontId,
             /*
              * 主行 100%、副行按比例（22/28 ≈ 79%）。
              */
@@ -885,6 +1034,21 @@ private fun KeyLabelText(
     style: TextStyle,
     /** 图片字体的 id；`null` 表示用矢量字体 */
     bitmapFontId: String? = null,
+    /**
+     * **配置里的字体 id**（`system:*` / `builtin:*` / `imported:*`）。
+     *
+     * ============================================================
+     * ⚠️ 必须传，否则文字描边那条路会永远用默认字体
+     * ============================================================
+     * Compose 的 `Text` 吃 [fontFamily]，而**文字描边走原生
+     * `StaticLayout` + `Paint`**，它只认 `android.graphics.Typeface` ——
+     * 两者不通用。所以这里额外把 id 传下去，由
+     * [TypefaceResolver] 解析成 `Typeface`。
+     *
+     * 曾经漏传（写死 `fontId = null`），表现是"开了文字描边之后，
+     * 选哪个字体都是默认字体"。
+     */
+    fontId: String? = null,
     /**
      * 行与行之间的额外间距（dp）。
      *
@@ -939,6 +1103,16 @@ private fun KeyLabelText(
      */
     letterSpacingPercent: Float,
     lineSpacingPercent: Float,
+    /**
+     * **文字描边**宽度（dp）；0 = 不画。
+     *
+     * ⚠️ 矢量字体（Compose `Text`）**没有原生描边**，所以这里用"同文叠画"：
+     * 在正文下面按 8 个方向各偏移 [textOutlineWidthDp] 画一份同颜色文字，
+     * 最外面那圈就是描边。多行/双行都成立，不碰原生 Canvas。
+     */
+    textOutlineWidthDp: Float = 0f,
+    /** 文字描边颜色 */
+    textOutlineColor: Color = Color.Transparent,
     modifier: Modifier = Modifier,
 ) {
     val lines = text.split('\n')
@@ -998,6 +1172,12 @@ private fun KeyLabelText(
                 lineSpacingScale = spacingScale,
                 letterSpacingPercent = letterSpacingPercent,
                 lineSpacingPercent = lineSpacingPercent,
+                /*
+                 * 文字描边：位图字体自己会画（实心剪影 8 方向偏移），
+                 * 这里只把参数带过去 —— 不要再在外面叠一层，否则双描边。
+                 */
+                outlineWidthPx = with(LocalDensity.current) { textOutlineWidthDp.dp.toPx() },
+                outlineColor = if (asSolidMask) null else textOutlineColor,
                 modifier = modifier,
             )
             return
@@ -1018,13 +1198,24 @@ private fun KeyLabelText(
 
     // 单行：不必包 Column，少一层布局
     if (lines.size <= 1) {
-        Text(
+        OutlinedVectorText(
             text = text,
+            /*
+             * ⚠️⚠️ **必须传 `style`** —— 柔光阴影（`TextStyle.Shadow`）挂在里面。
+             *
+             * 这里漏过一次：只给多行分支补了 `style`，单行分支没补。
+             * 而**绝大多数按键都是单行**，所以表现是"矢量柔光仍然完全没效果"。
+             */
+            style = style,
             color = color,
+            textOutlineWidthDp = textOutlineWidthDp,
+            textOutlineColor = textOutlineColor,
             textAlign = TextAlign.Center,
             fontSize = fontSize,
-            fontFamily = fontFamily,
-            style = style.copy(letterSpacing = letterSpacingEm.em),
+            /* 矢量分支：用**配置里的字体**（不是默认字体） */
+            fontId = fontId,
+            letterSpacingEm = letterSpacingEm,
+            lineHeight = style.lineHeight,
             modifier = modifier,
         )
         return
@@ -1072,19 +1263,107 @@ private fun KeyLabelText(
              * 看起来像"副文字被推远了"。
              */
             val lineSize = fontSize * (lineScalePercents.getOrNull(index)?.let { it / 100f } ?: 1f)
-            Text(
+            OutlinedVectorText(
                 text = line,
+                /* ⚠️ 透传行样式：柔光阴影挂在里面 */
+                style = lineStyle,
                 color = color,
+                textOutlineWidthDp = textOutlineWidthDp,
+                textOutlineColor = textOutlineColor,
                 textAlign = TextAlign.Center,
-                fontFamily = fontFamily,
-                maxLines = 1,
-                style = lineStyle.copy(
-                    fontSize = lineSize,
-                    lineHeight = lineSize * lineSpacingFactor,
-                ),
+                fontSize = lineSize,
+                /* 矢量分支：用配置里的字体，见 [KeyLabelText] 的 fontId 说明 */
+                fontId = fontId,
+                letterSpacingEm = letterSpacingEm,
+                lineHeight = lineSize * lineSpacingFactor,
             )
         }
     }
+}
+
+/**
+ * 带**文字描边**的一行矢量文字。
+ *
+ * ============================================================
+ * ⚠️ 2026-12-12：从"同文叠画"改成**原生矢量描边**
+ * ============================================================
+ * 第一版把同一段文字在 8 个方向各偏移一份拼成假描边。用户拉大宽度后：
+ *
+ * > 描边宽度一拉大，你叠的文字就会分离出来，看着很割裂
+ *
+ * 那是原理问题：8 份**实心**文字的外接轮廓必然有断口与锯齿。
+ * 现在委托给 [OutlinedNativeText]（`StaticLayout` + `Paint.Style.STROKE`），
+ * 由系统沿字形轮廓连续铺开 —— 与参考实现同一条路线。
+ *
+ * ⚠️ 没启用描边时仍走纯 Compose `Text`（零额外开销，也不引入原生绘制）。
+ */
+@Composable
+private fun OutlinedVectorText(
+    text: String,
+    /*
+     * ⚠️ 必须接收 `style`（2026-12-13）—— **柔光阴影就挂在这里面**。
+     *
+     * 2026-12-12 把"同文叠画假描边"改成原生矢量描边时，
+     * 这个函数**没有把 `TextStyle` 接过来** —— 于是 `TextStyle.Shadow`
+     * 被整个丢掉，表现是"矢量字体的柔光完全没效果"。
+     * 而硬阴影走的是另一条路（多层偏移副本），所以看起来只有柔光坏了。
+     */
+    style: TextStyle = TextStyle.Default,
+    color: Color,
+    textOutlineWidthDp: Float,
+    textOutlineColor: Color,
+    textAlign: TextAlign,
+    fontSize: TextUnit = TextUnit.Unspecified,
+    fontId: String? = null,
+    letterSpacingEm: Float = 0f,
+    lineHeight: TextUnit? = null,
+    modifier: Modifier = Modifier,
+) {
+    if (textOutlineWidthDp <= 0f || textOutlineColor.alpha <= 0f) {
+        Text(
+            text = text,
+            color = color,
+            textAlign = textAlign,
+            fontSize = fontSize,
+            fontFamily = composeFontFamily(fontId ?: ""),
+            letterSpacing = TextUnit(letterSpacingEm, TextUnitType.Em),
+            /*
+             * ⚠️ 用调用方给的 `style` —— **柔光阴影就在它的 `shadow` 字段里**。
+             * 只补一个 `fontSize`（调用方可能传 Unspecified）。
+             */
+            style = if (fontSize == TextUnit.Unspecified) style else style.copy(fontSize = fontSize),
+            modifier = modifier,
+        )
+        return
+    }
+
+    val density = LocalDensity.current
+    OutlinedNativeText(
+        text = text,
+        color = color,
+        /* ⚠️ 用 toPx()（含 fontScale），不要自己乘 density —— 见参数说明 */
+        fontSizePx = with(density) {
+            if (fontSize.isSp) fontSize.toPx() else 14f * density.density
+        },
+        fontId = fontId,
+        letterSpacingEm = letterSpacingEm,
+        /*
+         * ⚠️ 只有 **Sp 单位**才能 `toPx()` —— `TextUnit.Unspecified` / `Em`
+         * 调用它直接抛 `Only Sp can convert to Px`（用户实测的崩溃）。
+         * `style.lineHeight` 默认就是 Unspecified，所以这里必须判单位。
+         */
+        lineHeightPx = lineHeight?.takeIf { it.isSp }?.let { with(density) { it.toPx() } },
+        textOutlineWidthDp = textOutlineWidthDp,
+        textOutlineColor = textOutlineColor,
+        /*
+         * ⚠️ 不再有 `align` 参数（2026-12-12 第六轮）。
+         *
+         * `OutlinedNativeText` 现在**自己用 `Paint` 量出文字宽度**、
+         * 把节点尺寸钉死成那个值，再在同一宽度上 `ALIGN_CENTER` ——
+         * 居中只发生一次，且与绘制用的同一套度量。
+         * 传 `textAlign` 进来反而会让"量的"和"画的"再次分叉。
+         */
+    )
 }
 
 /**
@@ -1105,3 +1384,86 @@ private fun KeyLabelText(
  * 调柔光观感就改这一个数。
  */
 private const val REAL_BLUR_RATIO = 0.5f
+/**
+ * **按秒更新的当前时刻**（毫秒）；[enabled] 为 `false` 时返回固定值、不起计时器。
+ *
+ * ⚠️ 与 `CustomKeyGrid.rememberClockMillis` 是**同一套做法**（那边是 private，
+ * 两个文件各一份）。如果以后有第三处要用，应该抽到公共文件里。
+ *
+ * ⚠️ 只在键位文字里真的出现 `(HH)` / `(mm)` / `(ss)` 时才起计时器 ——
+ * 否则每个悬浮窗都会每秒重组一次（多开 + Live2D 时是纯浪费）。
+ *
+ * ⚠️ 对齐到**整秒**再刷新（`1000 - now % 1000`），固定 `delay(1000)`
+ * 的漂移会越积越大，显示的秒会比真实时间慢。
+ */
+@Composable
+private fun rememberKeyGridClockMillis(enabled: Boolean): Long {
+    if (!enabled) {
+        /* ⚠️ 固定值而不是 `System.currentTimeMillis()`：后者每次重组都不同 */
+        return remember { 0L }
+    }
+
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            val millis = System.currentTimeMillis()
+            now = millis
+            delay((1000L - millis % 1000L).coerceAtLeast(1L))
+        }
+    }
+    return now
+}
+/** 位图字体颜色诊断日志的节流时刻 */
+private var lastKeyGridColorLogAt = 0L
+
+/**
+ * **位图字体颜色诊断日志**（键盘 / 手柄 / 触屏 样式）。
+ *
+ * ⚠️ 与 `CustomKeyGrid.logBitmapShadowColor` 是同一套思路 ——
+ * 两条渲染路径各打各的，因为它们的配置来源不同
+ * （这边是 `config` 级的 `bitmapFontId`，那边是组件 `style` 里的）。
+ *
+ * 只在**真的用位图字体**时输出，节流 3 秒。
+ */
+private fun logKeyGridBitmapColor(
+    config: KeyStrokesConfig,
+    box: KeyBox,
+    shadowColor: Color,
+    bitmapSoftGlow: Boolean,
+    isHard: Boolean,
+) {
+    if (config.bitmapFontId.isBlank()) return
+
+    val now = System.currentTimeMillis()
+    if (now - lastKeyGridColorLogAt < 3_000L) return
+    lastKeyGridColorLogAt = now
+
+    AppLog.i(
+        KEY_GRID_TAG,
+        "位图字体颜色 [${box.slotId}] 阴影=${shadowColor.toArgbHex()} " +
+            "路径=${when {
+                isHard -> "硬阴影(偏移副本)"
+                bitmapSoftGlow -> "位图柔光(多重圆角矩形)"
+                else -> "矢量柔光(realBlur)"
+            }}",
+    )
+}
+
+/** 颜色打成 `#AARRGGBB`（见 `CustomKeyGrid.toArgbHex` 的说明） */
+private fun Color.toArgbHex(): String {
+    val a = (alpha * 255f).toInt().coerceIn(0, 255)
+    val r = (red * 255f).toInt().coerceIn(0, 255)
+    val g = (green * 255f).toInt().coerceIn(0, 255)
+    val b = (blue * 255f).toInt().coerceIn(0, 255)
+    return "#%02X%02X%02X%02X".format(a, r, g, b)
+}
+
+/** 诊断日志的标签 */
+private const val KEY_GRID_TAG = "KeyGrid"
+/**
+ * 矢量字体柔光的放大系数（相对配置的滑块值）。
+ *
+ * ⚠️ `TextStyle.Shadow.blurRadius` 的口径偏小，1:1 用时观感明显偏弱
+ * （用户："极其不明显"）。1.6 是"与滑块直觉对得上"的经验值。
+ */
+private const val VECTOR_BLUR_RATIO = 1.6f

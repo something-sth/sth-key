@@ -87,7 +87,7 @@ internal fun LazyListScope.joystickStyleSections(
      * val knobStrokeWidth = knobDiameter * style.knobStrokeWidthRatio * pxPerBase
      * ```
      *
-     * 而 `sideBase` 就是**摇杆槽位的宽度**（`Gamepad2Content` 直接把
+     * 而 `sideBase` 就是**摇杆槽位的宽度**（`GamepadContent` 直接把
      * `KeyLayout.keys()` 给出的那个 `box` 传进去）—— 所以这里从**同一个函数**
      * 取，不自己再算一份（自己算必然与布局漂开）。
      *
@@ -628,7 +628,7 @@ internal fun hiddenMappingSlots(config: KeyStrokesConfig): Set<String> = buildSe
      *
      * ⚠️ 所以下面那批手柄专属的判断要看 `isGamepad`，**不能**用 `gamepad`。
      */
-    val isGamepad = config.styleId == StyleId.GAMEPAD2
+    val isGamepad = config.styleId == StyleId.GAMEPAD
 
     /* `showShiftKey` 三种样式都控制 SHIFT 槽位（键盘/触屏显示 Shift、手柄显示 B） */
     if (!config.showShiftKey) add(KeyLayout.Id.SHIFT)
@@ -693,7 +693,7 @@ internal fun hiddenMappingSlots(config: KeyStrokesConfig): Set<String> = buildSe
      * ⚠️ 手柄不在其中:它的 `showSpaceKey` 默认 `false`、SPACE 槽位
      * 压根不画，而它有自己的「显示 A 键」。
      */
-    if (config.styleId != StyleId.GAMEPAD2 && !config.showSpaceKey) {
+    if (config.styleId != StyleId.GAMEPAD && !config.showSpaceKey) {
         add(KeyLayout.Id.SPACE)
     }
 
