@@ -7,7 +7,7 @@ junitVersion = "1.1.5"
 espressoCore = "3.5.1"
 lifecycle = "2.6.1"
 activityCompose = "1.13.0"
-navigation = "2.7.7"
+navigation = "2.9.8"
 composeBom = "2026.09.00"
 # 图层拖动排序：成熟库，替代手写拖拽（见 LayerPanel）
 reorderable = "3.1.0"
