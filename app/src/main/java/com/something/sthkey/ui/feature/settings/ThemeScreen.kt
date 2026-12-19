@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import android.os.Build
+import android.widget.Toast
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brightness1
@@ -118,9 +119,8 @@ fun ThemeScreen(
      * 「显示设置项说明」开关要写 `AppPrefs`（唯一真源），
      * 同时更新 `SettingSubtitlesVisibility` 让**当前页面立刻重组**。
      */
-    val prefs = com.something.sthkey.core.prefs.AppPrefs.get(
-        androidx.compose.ui.platform.LocalContext.current,
-    )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val prefs = com.something.sthkey.core.prefs.AppPrefs.get(context)
 
     var showCustomColor by remember { mutableStateOf(false) }
 
@@ -390,6 +390,18 @@ fun ThemeScreen(
                         checked = viewModel.predictiveBackEnabled,
                         onCheckedChange = { enabled ->
                             viewModel.applyPredictiveBack(enabled)
+                            /*
+                             * ⚠️ **要重启应用才生效**（2026-12-19）——
+                             * `setEnableOnBackInvokedCallback` 改的是 `ApplicationInfo`
+                             * 上的标记，**已启动的 Activity 在创建时就定了**。
+                             *
+                             * 不提示的话用户点完开关看不到变化，会以为坏了。
+                             */
+                            Toast.makeText(
+                                context,
+                                "重启应用后生效",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         },
                     )
                 }

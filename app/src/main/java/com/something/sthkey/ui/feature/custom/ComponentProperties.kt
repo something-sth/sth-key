@@ -732,7 +732,6 @@ private fun Set<PanelSection>.toggle(section: PanelSection): Set<PanelSection> =
  * 内容：这个组件显示什么字、认识哪些键。
  *
  * 这里是 CPS 的入口 —— **文字里写占位符就显示 CPS**，不再有开关。
- * 所以下面那行提示不是装饰，它就是这个功能的说明书。
  */
 @Composable
 private fun ContentSection(
@@ -770,19 +769,10 @@ private fun ContentSection(
 
 
         /*
-         * 按键组件的 CPS 来源就是上面那组键，没有单独的选项 ——
-         * 所以这里只是一行说明，而不是第二个选择器。
-         *
+         * ⚠️ 按键组件的 CPS 统计键 = 上面那组「监听的键」（不单独给选择器）。
          * 给了按钮反而更糟：那个选择与 inputKeyCodes 是两个真源，
          * 用户改了一个忘了另一个，就会出现"按键亮的是 Q、CPS 数的是左键"。
          */
-        HintText(
-            if (usesCps) {
-                "CPS 统计的就是上面这些键（它们共享计数，不会重复计算）"
-            } else {
-                "想显示 CPS 就把文字写成 LMB(cps2) —— 数字为 0 时整个括号消失"
-            },
-        )
     } else if (component is TextComponent) {
         /*
          * 文本组件才需要选"CPS 统计哪些键"。
@@ -814,7 +804,6 @@ private fun ContentSection(
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp),
             )
-            HintText("上面用颜色标出了每个占位符的位置，下面按颜色一一对应")
 
             val placeholders = CustomLayout.cpsPlaceholders(component.text)
             placeholders.forEach { placeholder ->
@@ -828,10 +817,6 @@ private fun ContentSection(
                 )
 
             }
-
-            HintText("数字为 0 时 (cps) 显示 0，(cps2) 会把括号一起隐藏（多选时相加）")
-        } else {
-            HintText("文字里写上 (cps) 就一直显示数字，(cps2) 则在为 0 时把括号一起隐藏")
         }
 
     }
@@ -1724,16 +1709,6 @@ private fun PrimaryTextField(
         label = { Text(if (component is KeyComponent) "键面文字" else "文本内容") },
         placeholder = {
             Text(if (component is KeyComponent) "例如 Q 或 LMB(cps2)" else "例如 CPS: (cps)")
-        },
-        supportingText = {
-            Text(
-                text = if (CustomLayout.hasCpsPlaceholder(text)) {
-                    "已包含 CPS 占位符，画布上会显示实时数字"
-                } else {
-                    "(cps) 显示数字，(cps2) 为 0 时连括号一起隐藏"
-                },
-                style = MaterialTheme.typography.labelSmall,
-            )
         },
         /*
          * "完成"要真的**结束编辑**。
