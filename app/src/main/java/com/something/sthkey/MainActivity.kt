@@ -44,6 +44,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -1091,13 +1092,13 @@ private fun MainScaffold(
          * 原来 `NavDisplay`（那时还是 `NavHost`）的 modifier 就是这么分的：
          * rail → 只加 top/bottom；非 rail → 四边。
          */
-        val contentPaddingModifier = if (showRail) {
-            Modifier.padding(
+        val contentPadding = if (showRail) {
+            PaddingValues(
                 top = innerPadding.calculateTopPadding(),
                 bottom = innerPadding.calculateBottomPadding(),
             )
         } else {
-            Modifier.padding(innerPadding)
+            innerPadding
         }
 
         /*
@@ -1202,7 +1203,7 @@ private fun MainScaffold(
              */
             entry<Route.Main> {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.Main,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     /*
                      * ⚠️ 侧边导航栏下**上下翻页**（用户要求）：
@@ -1283,7 +1284,7 @@ private fun MainScaffold(
             entry<Route.ConfigEditor> { route ->
                 val configId = route.configId
                 BlockInputWhenHidden(isCurrent = currentRoute == route,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     ConfigEditorScreen(
                         viewModel = viewModel,
@@ -1305,8 +1306,15 @@ private fun MainScaffold(
             entry<Route.CustomEditor> { route ->
                 val configId = route.configId
                 val config = viewModel.findConfig(configId)
+                /*
+                 * ⚠️ **这里不传 `contentPadding`（传 0）**（2026-12-19）。
+                 * ============================================================
+                 * `CustomLayoutEditorScreen` **自己**做了 `statusBarsPadding()` /
+                 * `navigationBarsPadding()` / `imePadding()` ——
+                 * 再传 `contentPadding` 就是**双重避让**（顶部多出一截空气）。
+                 */
                 BlockInputWhenHidden(isCurrent = currentRoute == route,
-                    modifier = contentPaddingModifier,
+                    contentPadding = PaddingValues(0.dp),
                 ) {
                     if (config == null) {
                         // 配置被删掉了：直接退回，别让用户对着一个空页面
@@ -1422,7 +1430,7 @@ private fun MainScaffold(
              */
             entry<Route.CaptureMode> {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.CaptureMode,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     CaptureModeScreen(
                         viewModel = viewModel,
@@ -1433,7 +1441,7 @@ private fun MainScaffold(
 
             entry<Route.Debug> {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.Debug,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     DebugScreen(
                         viewModel = viewModel,
@@ -1444,7 +1452,7 @@ private fun MainScaffold(
 
             entry<Route.About> {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.About,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     AboutScreen(
                         onBack = { backStack.removeLastOrNull() },
@@ -1465,7 +1473,7 @@ private fun MainScaffold(
              */
             entry<Route.Doc> { route ->
                 BlockInputWhenHidden(isCurrent = currentRoute == route,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     val docId = route.docId
                     val doc = findSettingsDoc(docId)
@@ -1495,7 +1503,7 @@ private fun MainScaffold(
              */
             entry<Route.Theme> {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.Theme,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     ThemeScreen(
                         viewModel = viewModel,
@@ -1510,7 +1518,7 @@ private fun MainScaffold(
             entry<Route.GroupDetail> { route ->
                 val groupId = route.groupId
                 BlockInputWhenHidden(isCurrent = currentRoute == route,
-                    modifier = contentPaddingModifier,
+                    contentPadding = contentPadding,
                 ) {
                     ConfigGroupDetailScreen(
                         viewModel = viewModel,
@@ -1596,17 +1604,31 @@ private const val TABLET_MIN_WIDTH_DP = 600
 private fun BlockInputWhenHidden(
     isCurrent: Boolean,
     /*
-     * ⚠️ `modifier`（2026-12-19 新增）—— 用来把**页面内边距**加在这个 Box 上。
+     * ⚠️ `contentPadding`（2026-12-19 改）：**只缩内容，不缩底色**。
+     * ============================================================
+     * 上一版把 padding 加在**整个 Box** 上 → **页面底色也跟着被缩了** →
+     * 状态栏/导航栏那圈露出的是外层 Scaffold 的底色 →
+     * 转场时 scrim 盖上去就**变灰**（用户截图）。
      *
-     * `NavDisplay` 现在是**全屏**的（圆角裁剪要按屏幕角算），
-     * 内边距（系统栏 + 底栏）就落到每个 entry 的这里。
-     * 遮罩层是 `matchParentSize()` → 跟着 Box 走，挡住的就是内容区。
+     * 现在：
+     * - **外层 Box 全屏 + 铺底色**（`containerColor`）→ 系统栏区域也是页面底色
+     * - **内层 Box 才加 padding** → 只有内容避让
+     *
+     * 这也正是 SukiSU 的形状（它的 `ExpressiveScaffold` 在每个页面里，
+     * `containerColor` 铺满全屏）。
      */
-    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable () -> Unit,
 ) {
-    Box(modifier = modifier.fillMaxSize()) {
-        content()
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            /* ⚠️ 底色铺满全屏（包括系统栏那圈）—— 见上面注释 */
+            .background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
+        Box(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
+            content()
+        }
 
         if (!isCurrent) {
             Box(
