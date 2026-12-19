@@ -283,3 +283,36 @@ miuix-nav 的 class 全是 major 65（JVM 21）。它大量函数是 `inline`：
 - `:app:assembleRelease` ✅
 - 产物 `javap` 扫描 Java 21 集合方法引用 ✅ 0 个
 - APK：`sthkey-2.9.0-miuixnav.apk`（BUILD_TAG `1219-230839`）
+
+---
+
+## 8. ⚠️ 第二次修正：NavDisplay 必须全屏（2026-12-19 23:20）
+
+用户反馈：
+
+> 状态栏和导航栏没有被计入动画，**圆角在中间**，这个意思，别乱猜
+
+**根因**：`NavDisplay` 的 `modifier` 带了 `Modifier.padding(innerPadding)` ——
+把**宿主容器**缩成了"内容区"（状态栏以下、导航栏以上）。
+
+而 `NavDisplayEffects` 的**圆角裁剪 / 滑动 / 视差**都是按**宿主 `layoutSize`** 算的
+（`NavDisplay.kt`: `modifier.onSizeChanged { layoutSize = it }`）——
+圆角就切在"内容区"四角 = **屏幕中间**。
+
+**修法**（与 SukiSU 一致 —— 它外层 `Scaffold { navDisplay() }` **丢弃** `innerPadding`，
+页面里各自处理）：
+
+1. `NavDisplay(modifier = Modifier.fillMaxSize())` —— **全屏**
+2. 内边距移到**每个 entry 的内容**上：
+   - `BlockInputWhenHidden` 加 `modifier` 参数
+   - 每个 `entry<...>` 里 `BlockInputWhenHidden(..., modifier = contentPaddingModifier)`
+   - `contentPaddingModifier` 定义在 `Scaffold { innerPadding -> }` 里
+     （rail 模式只加 top/bottom，非 rail 四边 —— 保持原逻辑）
+3. 遮罩层 `matchParentSize()` → 跟着 `Box` 走，挡的就是内容区（旧页面也是同样缩的）
+
+### 结果
+
+- 圆角裁剪切在**屏幕**的角（`rememberNavSystemCornerRadius()` 读设备屏幕圆角，
+  不受 padding 影响）
+- 内容仍避开状态栏/导航栏/底栏
+- APK：`sthkey-2.9.0-miuixnav2.apk`（BUILD_TAG `1219-232021`）

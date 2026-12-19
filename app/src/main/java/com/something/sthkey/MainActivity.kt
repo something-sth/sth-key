@@ -820,6 +820,7 @@ private fun MainScaffold(
      * 这个 inline 函数会炸。
      */
     val backStack = remember { navBackStackOf(Route.Main) }
+
     /*
      * 当前路由 = 栈顶。⚠️ 用 `lastOrNull()` 而不是 `last()` —— 空栈时不能抛。
      * `Route.Main` 时才是"一级页面"（显示底栏）。
@@ -1080,6 +1081,26 @@ private fun MainScaffold(
         },
     ) { innerPadding ->
         /*
+         * ⚠️ **每个 entry 的内容要加的内边距**（2026-12-19）。
+         * ============================================================
+         * `NavDisplay` 现在是全屏的（圆角裁剪要按屏幕角算），
+         * 内边距在 entry 里加（见每个 `entry<...>` 里的 `modifier = contentPaddingModifier`）。
+         *
+         * ⚠️ **rail 模式下不能加 left** —— `innerPadding` 的 left 是 systemBars 的，
+         * 而侧边栏（rail）是我们在 `Row` 里独立摆的（已经占掉了左边）。
+         * 原来 `NavDisplay`（那时还是 `NavHost`）的 modifier 就是这么分的：
+         * rail → 只加 top/bottom；非 rail → 四边。
+         */
+        val contentPaddingModifier = if (showRail) {
+            Modifier.padding(
+                top = innerPadding.calculateTopPadding(),
+                bottom = innerPadding.calculateBottomPadding(),
+            )
+        } else {
+            Modifier.padding(innerPadding)
+        }
+
+        /*
          * ⚠️⚠️ 悬浮底栏的真实高度传给页面（`LocalBottomBarInset`）
          * ============================================================
          * 悬浮样式下底栏**不占槽位**（否则会留一条空白），
@@ -1149,20 +1170,29 @@ private fun MainScaffold(
                      */
                     onBack = { backStack.removeLastOrNull() },
                     /*
-                     * ⚠️ 有 rail 时**不能再套一层 `padding(innerPadding)`**（原来的说明保留）：
-                     * 横向会多出左边距（rail 已经占掉了），而顶部/底部内边距我们已经
-                     * 单独加在 rail 和内容上了。
+                     * ⚠️⚠️ **NavDisplay 必须是全屏的**（2026-12-19 用户反馈）
+                     * ============================================================
+                     * 用户原话：
+                     * > "状态栏和导航栏没有被计入动画，圆角在中间"
+                     *
+                     * 根因：之前这里写的是 `Modifier.padding(innerPadding)` ——
+                     * 那会把 `NavDisplay` 的**宿主容器**缩成"内容区"（状态栏以下、
+                     * 导航栏以上）。
+                     *
+                     * 而 `NavDisplayEffects` 的**圆角裁剪 / 滑动 / 视差**都是按
+                     * **宿主的 layoutSize** 算的（见 `NavDisplay.kt` 里
+                     * `onSizeChanged { layoutSize = it }`）→
+                     * 圆角就切在"内容区"的四角 = **屏幕中间**，而不是屏幕真正的圆角。
+                     *
+                     * ✅ 现在：**宿主全屏**（`fillMaxSize()`），
+                     * 内边距（系统栏 + 底栏）改成**每个 entry 的内容自己加** ——
+                     * 这也正是 SukiSU 的做法：它的外层是 `Scaffold { navDisplay() }`，
+                     * **丢弃** innerPadding，页面里再各自套 `ExpressiveScaffold`。
+                     *
+                     * ⚠️ 所以下面**每个 `entry<...>` 里都要** `Modifier.padding(innerPadding)`
+                     * （见每个 entry 的第一行注释）—— 漏一个就会"顶到状态栏下面"。
                      */
-                    modifier = if (showRail) {
-                        Modifier
-                            .fillMaxSize()
-                            .padding(
-                                top = innerPadding.calculateTopPadding(),
-                                bottom = innerPadding.calculateBottomPadding(),
-                            )
-                    } else {
-                        Modifier.padding(innerPadding)
-                    },
+                    modifier = Modifier.fillMaxSize(),
                 ) {
             /*
              * ⚠️ **一级页面**（三页 pager）。
@@ -1171,7 +1201,9 @@ private fun MainScaffold(
              * 而它退场期间仍可能收到触摸（"从二级页返回后立刻点底栏"这类）。
              */
             entry<Route.Main> {
-                BlockInputWhenHidden(isCurrent = currentRoute == Route.Main) {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.Main,
+                    modifier = contentPaddingModifier,
+                ) {
                     /*
                      * ⚠️ 侧边导航栏下**上下翻页**（用户要求）：
                      * rail 是纵向排布，内容再横向滑很别扭。
@@ -1250,7 +1282,9 @@ private fun MainScaffold(
 
             entry<Route.ConfigEditor> { route ->
                 val configId = route.configId
-                BlockInputWhenHidden(isCurrent = currentRoute == route) {
+                BlockInputWhenHidden(isCurrent = currentRoute == route,
+                    modifier = contentPaddingModifier,
+                ) {
                     ConfigEditorScreen(
                         viewModel = viewModel,
                         configId = configId,
@@ -1271,7 +1305,9 @@ private fun MainScaffold(
             entry<Route.CustomEditor> { route ->
                 val configId = route.configId
                 val config = viewModel.findConfig(configId)
-                BlockInputWhenHidden(isCurrent = currentRoute == route) {
+                BlockInputWhenHidden(isCurrent = currentRoute == route,
+                    modifier = contentPaddingModifier,
+                ) {
                     if (config == null) {
                         // 配置被删掉了：直接退回，别让用户对着一个空页面
                         LaunchedEffect(Unit) { backStack.removeLastOrNull() }
@@ -1385,7 +1421,9 @@ private fun MainScaffold(
              * 「切换采集通道」是日常操作，藏在调试页里会让普通用户以为它很危险。
              */
             entry<Route.CaptureMode> {
-                BlockInputWhenHidden(isCurrent = currentRoute == Route.CaptureMode) {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.CaptureMode,
+                    modifier = contentPaddingModifier,
+                ) {
                     CaptureModeScreen(
                         viewModel = viewModel,
                         onBack = { backStack.removeLastOrNull() },
@@ -1394,7 +1432,9 @@ private fun MainScaffold(
             }
 
             entry<Route.Debug> {
-                BlockInputWhenHidden(isCurrent = currentRoute == Route.Debug) {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.Debug,
+                    modifier = contentPaddingModifier,
+                ) {
                     DebugScreen(
                         viewModel = viewModel,
                         onBack = { backStack.removeLastOrNull() },
@@ -1403,7 +1443,9 @@ private fun MainScaffold(
             }
 
             entry<Route.About> {
-                BlockInputWhenHidden(isCurrent = currentRoute == Route.About) {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.About,
+                    modifier = contentPaddingModifier,
+                ) {
                     AboutScreen(
                         onBack = { backStack.removeLastOrNull() },
                         viewModel = viewModel,
@@ -1422,7 +1464,9 @@ private fun MainScaffold(
              * 但万一路由拼接出问题，弹回比空白页更容易被用户接受。
              */
             entry<Route.Doc> { route ->
-                BlockInputWhenHidden(isCurrent = currentRoute == route) {
+                BlockInputWhenHidden(isCurrent = currentRoute == route,
+                    modifier = contentPaddingModifier,
+                ) {
                     val docId = route.docId
                     val doc = findSettingsDoc(docId)
                     if (doc == null) {
@@ -1450,7 +1494,9 @@ private fun MainScaffold(
              * 不盖住的话"返回后立刻点底栏"的点击会被它吃掉。
              */
             entry<Route.Theme> {
-                BlockInputWhenHidden(isCurrent = currentRoute == Route.Theme) {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.Theme,
+                    modifier = contentPaddingModifier,
+                ) {
                     ThemeScreen(
                         viewModel = viewModel,
                         onBack = { backStack.removeLastOrNull() },
@@ -1463,7 +1509,9 @@ private fun MainScaffold(
              */
             entry<Route.GroupDetail> { route ->
                 val groupId = route.groupId
-                BlockInputWhenHidden(isCurrent = currentRoute == route) {
+                BlockInputWhenHidden(isCurrent = currentRoute == route,
+                    modifier = contentPaddingModifier,
+                ) {
                     ConfigGroupDetailScreen(
                         viewModel = viewModel,
                         groupId = groupId,
@@ -1547,9 +1595,17 @@ private const val TABLET_MIN_WIDTH_DP = 600
 @Composable
 private fun BlockInputWhenHidden(
     isCurrent: Boolean,
+    /*
+     * ⚠️ `modifier`（2026-12-19 新增）—— 用来把**页面内边距**加在这个 Box 上。
+     *
+     * `NavDisplay` 现在是**全屏**的（圆角裁剪要按屏幕角算），
+     * 内边距（系统栏 + 底栏）就落到每个 entry 的这里。
+     * 遮罩层是 `matchParentSize()` → 跟着 Box 走，挡住的就是内容区。
+     */
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = modifier.fillMaxSize()) {
         content()
 
         if (!isCurrent) {
