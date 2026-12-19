@@ -609,6 +609,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    /**
+     * 边缘右滑返回（miuix-nav 的 `swipeDismiss`，2026-12-19）。
+     *
+     * 与 SukiSU 的 `enableSwipeDismiss` 一致（默认开）。
+     */
+    var swipeDismissEnabled by mutableStateOf(prefs.swipeDismissEnabled)
+        private set
+
+    fun applySwipeDismiss(enabled: Boolean) {
+        prefs.swipeDismissEnabled = enabled
+        swipeDismissEnabled = enabled
+    }
+
     /** Live2D 渲染帧率（30/60/90/120）；只影响渲染，不影响物理（物理固定 60） */
     var live2dFps by mutableStateOf(prefs.live2dFps)
         private set

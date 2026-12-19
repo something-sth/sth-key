@@ -354,14 +354,33 @@ fun ThemeScreen(
         }
 
         /*
-         * ---------------- 预测性返回 ----------------
+         * ---------------- 系统 ----------------
          *
-         * ⚠️ **只在 Android 14+ 显示**（用户要求："针对低 sdk 用户隐藏 miuix 相关设置"）。
-         * 预测性返回是 Android 14 的系统 API —— 低版本就算显示这个开关也没用。
+         * ⚠️ 「预测性返回」**只在 Android 14+ 显示**（低版本这个 API 不存在）。
+         * ⚠️ 「边缘右滑返回」是 miuix-nav 的（`swipeDismiss`）—— **所有版本都有**，
+         *    所以它不在那个 if 里。
          */
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            item { SectionHeader("系统") }
+        item { SectionHeader("系统") }
 
+        /*
+         * ⚠️ **边缘右滑返回**（2026-12-19，照 SukiSU 的 `enableSwipeDismiss`）
+         * —— miuix-nav 的 `swipeDismiss`。默认开。
+         */
+        item {
+            SettingsCard {
+                SwitchItem(
+                    title = "边缘右滑返回",
+                    subtitle = "从屏幕左边缘向右滑关闭当前页",
+                    leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                    checked = viewModel.swipeDismissEnabled,
+                    onCheckedChange = { enabled ->
+                        viewModel.applySwipeDismiss(enabled)
+                    },
+                )
+            }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             item {
                 SettingsCard {
                     SwitchItem(

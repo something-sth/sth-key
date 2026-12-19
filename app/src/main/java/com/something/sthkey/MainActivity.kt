@@ -89,6 +89,7 @@ import top.yukonga.miuix.kmp.nav.core.NavDisplay
 import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
 import top.yukonga.miuix.kmp.nav.core.NavKey
 import top.yukonga.miuix.kmp.nav.core.navBackStackOf
+import top.yukonga.miuix.kmp.nav.transition.NavSwipeDirection
 import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
 
 import androidx.compose.ui.Alignment
@@ -826,6 +827,30 @@ private fun MainScaffold(
      * 当前路由 = 栈顶。⚠️ 用 `lastOrNull()` 而不是 `last()` —— 空栈时不能抛。
      * `Route.Main` 时才是"一级页面"（显示底栏）。
      */
+    /*
+     * ⚠️ **边缘右滑返回**（2026-12-19，照 SukiSU 的 `enableSwipeDismiss`）。
+     * ============================================================
+     * miuix-nav 自带的「滑动关闭」：从屏幕**左边缘往右滑**把当前页划走
+     * （RTL 反向）。与**预测性返回**共用同一套动画（`animatedTop`）——
+     * 所以它就像"系统返回手势"的另一种触发方式。
+     *
+     * 默认**开**（与 SukiSU 的 `enableSwipeDismiss = true` 一致）。
+     * 开关在主题设置页（`ThemeScreen`）。
+     *
+     * ⚠️ 方向按 LTR/RTL 自动选（SukiSU 里也是这么写的 ——
+     * `NavSwipeDirection` 是**物理屏幕方向**，不随 LayoutDirection 镜像）。
+     */
+    val layoutDirection = androidx.compose.ui.platform.LocalLayoutDirection.current
+    val swipeDismiss = if (viewModel.swipeDismissEnabled) {
+        if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) {
+            NavSwipeDirection.RightToLeft
+        } else {
+            NavSwipeDirection.LeftToRight
+        }
+    } else {
+        NavSwipeDirection.None
+    }
+
     val currentRoute: NavKey? = backStack.lastOrNull()
 
     /* 一级页面才显示底栏；二级页（含带参数的配置编辑页）一律隐藏 */
@@ -1201,7 +1226,7 @@ private fun MainScaffold(
              * ⚠️ 外面那层 `BlockInputWhenHidden` 保留:进二级页时这一整页会退场，
              * 而它退场期间仍可能收到触摸（"从二级页返回后立刻点底栏"这类）。
              */
-            entry<Route.Main> {
+            entry<Route.Main>(swipeDismiss = swipeDismiss) {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.Main,
                     contentPadding = contentPadding,
                 ) {
@@ -1281,7 +1306,7 @@ private fun MainScaffold(
              * 二级页面
              */
 
-            entry<Route.ConfigEditor> { route ->
+            entry<Route.ConfigEditor>(swipeDismiss = swipeDismiss) { route ->
                 val configId = route.configId
                 BlockInputWhenHidden(isCurrent = currentRoute == route,
                     contentPadding = contentPadding,
@@ -1303,7 +1328,7 @@ private fun MainScaffold(
              * 独立的二级页面（不显示底栏）：它有工具栏、画布、属性面板三块，
              * 塞进配置编辑页那个滚动列表里既挤，画布和页面滚动也会打架。
              */
-            entry<Route.CustomEditor> { route ->
+            entry<Route.CustomEditor>(swipeDismiss = swipeDismiss) { route ->
                 val configId = route.configId
                 val config = viewModel.findConfig(configId)
                 /*
@@ -1428,7 +1453,7 @@ private fun MainScaffold(
              * ⚠️ 它原来在调试页里（「采集模式」那一块），用户要求搬到卡片里:
              * 「切换采集通道」是日常操作，藏在调试页里会让普通用户以为它很危险。
              */
-            entry<Route.CaptureMode> {
+            entry<Route.CaptureMode>(swipeDismiss = swipeDismiss) {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.CaptureMode,
                     contentPadding = contentPadding,
                 ) {
@@ -1439,7 +1464,7 @@ private fun MainScaffold(
                 }
             }
 
-            entry<Route.Debug> {
+            entry<Route.Debug>(swipeDismiss = swipeDismiss) {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.Debug,
                     contentPadding = contentPadding,
                 ) {
@@ -1450,7 +1475,7 @@ private fun MainScaffold(
                 }
             }
 
-            entry<Route.About> {
+            entry<Route.About>(swipeDismiss = swipeDismiss) {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.About,
                     contentPadding = contentPadding,
                 ) {
@@ -1471,7 +1496,7 @@ private fun MainScaffold(
              * 参数只可能来自我们自己的按钮，正常不会错；
              * 但万一路由拼接出问题，弹回比空白页更容易被用户接受。
              */
-            entry<Route.Doc> { route ->
+            entry<Route.Doc>(swipeDismiss = swipeDismiss) { route ->
                 BlockInputWhenHidden(isCurrent = currentRoute == route,
                     contentPadding = contentPadding,
                 ) {
@@ -1501,7 +1526,7 @@ private fun MainScaffold(
              * ⚠️ 也套 `BlockInputWhenHidden`:退场动画期间这一页仍在树上，
              * 不盖住的话"返回后立刻点底栏"的点击会被它吃掉。
              */
-            entry<Route.Theme> {
+            entry<Route.Theme>(swipeDismiss = swipeDismiss) {
                 BlockInputWhenHidden(isCurrent = currentRoute == Route.Theme,
                     contentPadding = contentPadding,
                 ) {
@@ -1515,7 +1540,7 @@ private fun MainScaffold(
             /*
              * 配置组合详情页（从配置页的组合卡片点进来）。
              */
-            entry<Route.GroupDetail> { route ->
+            entry<Route.GroupDetail>(swipeDismiss = swipeDismiss) { route ->
                 val groupId = route.groupId
                 BlockInputWhenHidden(isCurrent = currentRoute == route,
                     contentPadding = contentPadding,

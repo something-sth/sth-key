@@ -260,6 +260,16 @@ class AppPrefs private constructor(context: Context) {
         }
 
     /*
+     * 边缘右滑返回（miuix-nav 的 swipeDismiss，2026-12-19）。
+     * 默认开 —— 与 SukiSU 的 enableSwipeDismiss 默认值一致。
+     */
+    var swipeDismissEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SWIPE_DISMISS, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_SWIPE_DISMISS, value).apply()
+        }
+
+    /*
      * ============================================================
      * 当前生效的配置
      *
@@ -1023,6 +1033,7 @@ class AppPrefs private constructor(context: Context) {
     /* 自定义 Key 编辑器：上次选中的组件 */
     private const val KEY_EDITOR_SELECTED_COMPONENTS = "editor_selected_components"
     private const val KEY_PREDICTIVE_BACK = "predictive_back_enabled"
+    private const val KEY_SWIPE_DISMISS = "swipe_dismiss_enabled"
 
         /**
          * 悬浮窗尚未被拖动过的位置标记。
