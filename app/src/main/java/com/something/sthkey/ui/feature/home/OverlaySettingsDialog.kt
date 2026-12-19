@@ -80,9 +80,31 @@ fun OverlaySettingsDialog(
      * 不用"半屏"：半屏偏移在多数机型上会被边界吃掉一大半，
      * 表现是滑块推到中间以后窗口不再动。用余量则每一段行程都真实有效 ——
      * 拉到两端正好贴住屏幕两侧。详见 OverlayBounds.maxOffset。
+     *
+     * ⚠️⚠️ **开启「可移出屏幕外」时，上限要放开**（2026-12-19 用户报的 bug）。
+     * ============================================================
+     * 用户原话：
+     * > "开启可移出屏幕外时，滑块调整位置也仍然无法拖到屏幕外"
+     *
+     * 原因就是这个上限：`屏幕 − 窗口` 意味着**最多只能贴到屏幕边缘**。
+     *
+     * 开了那个开关就**不该再有任何边界**（与 Axon 的浮窗一致 ——
+     * 它拖动与恢复都不夹、标志带 NO_LIMITS）。
+     * 所以此时取「屏幕尺寸」作为幅度 —— 能再往外推一个屏宽/屏高，
+     * 足够把窗口整个推到屏幕外。
+     *
+     * ⚠️ 关闭开关时**保持原样**（可用余量）—— 开关的语义不能变。
      */
-    val maxOffsetX = (screenWidth - windowWidth).coerceAtLeast(1)
-    val maxOffsetY = (screenHeight - windowHeight).coerceAtLeast(1)
+    val maxOffsetX = if (layout.movableOffScreen) {
+        screenWidth.coerceAtLeast(1)
+    } else {
+        (screenWidth - windowWidth).coerceAtLeast(1)
+    }
+    val maxOffsetY = if (layout.movableOffScreen) {
+        screenHeight.coerceAtLeast(1)
+    } else {
+        (screenHeight - windowHeight).coerceAtLeast(1)
+    }
 
     // 可触摸时禁止调偏移（原因见类注释第 2 条）
     val offsetEnabled = !layout.touchable

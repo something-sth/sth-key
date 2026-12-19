@@ -115,13 +115,71 @@ private fun canvasExtentY(bounds: CustomLayout.Bounds, baseCanvas: Float): Float
 
 两边都要：`maxOf(定位区, 内容右边界)`。
 
-### 关于负坐标
+### ⚠️⚠️ 关于负坐标（2026-12-19 修正：**必须**扩大容器）
 
-⚠️ 左边/上边为负的组件（`x < 0`）**不扩大容器**。
+**旧结论是错的**——曾经写着"负坐标不扩大容器"，
+结果用户碰到一个稳定复现的 bug：
 
-理由：负坐标本来就画在容器外，那是"贴边/出界"的正常表现，靠 `panX/panY`
-平移去看。要扩到负数方向就得改坐标系原点，牵动**组件摆放**与**边框绘制**两处，
-风险远大于收益。
+> "把组件的宽拉到 600 以上，画布里怎么拖都始终是 600，
+>   但蓝色定位框却能正常渲染实际边缘，实际悬浮窗也没问题"
+
+**根因**（用 `phigros上隐.sthkey` 算出来的）：
+那个宽 882 的组件是 `x = -550`、`width = 882`。
+
+- `bounds`：`left = -550`、`right = 332`、`width = 882`
+- 旧 `canvasExtentX = maxOf(600, offsetX + width) = maxOf(600, 332) = 600`
+  → 容器只有 `0..600`
+- 组件 `.size(882 × scale)` 被父容器 `600 × scale` 约束夹住 → **看着只有 600 宽**
+- 而蓝框是 `drawBehind` 的 `drawRect`（`DrawScope` 不裁剪），
+  画在 `-550` 也能画出去 → **"多余部分蓝框能识别、组件渲染不出来"**
+
+**修法**：容器覆盖 `min(0, offsetX) .. max(600, offsetX + width)`，
+内容层整体右移 `-left`：
+
+```kotlin
+private fun canvasLeftX(bounds) = minOf(0f, bounds.offsetX)   // 负坐标要往左扩
+private fun canvasExtentX(bounds, baseCanvas) =
+    maxOf(baseCanvas, bounds.offsetX + bounds.width) - canvasLeftX(bounds)
+```
+
+对这个配置：`canvasLeft = -550`、`extentX = max(600,332) − (−550) = **1150**`，
+容器 `-550..600`；内容右移 550 → 组件画在 `0..882`，父约束 1150 不夹 → **完整 882**。
+
+⚠️ `left = 0` 时一切不变（正常配置行为相同）。
+
+### ⚠️ 居中 / 取景也要用「容器尺寸」（同一轮修）
+
+修完负坐标后，"每次进入画布自动定位很偏（偏左/偏右/偏上）"：
+**`centerShift` 用 `bounds.width`，而容器是 `canvasExtentX`** ——
+两者只在 `canvasLeft == 0` 时相等。现在统一用容器：
+
+```kotlin
+val containerLeftDp = canvasLeftX(bounds) * scaleDp
+val containerWidthDp = canvasExtentX(bounds, canvasWidth) * scaleDp
+val freeWidthDp = maxWidth.value - containerWidthDp
+val centerShiftXDp = maxOf(freeWidthDp / 2f, 0f)
+val offsetXDp = centerShiftXDp - containerLeftDp + panX
+```
+
+⚠️ `graphicsLayer` 里**不要再减一次 `canvasLeft`** —— 上面已经扣过了，否则双倍偏移。
+
+验证（该配置 + 预览区 500×600、zoom=0.5）：
+容器视觉 `87..413`（左右留白各 87）、`215..385`（上下各 215）—— 居中。
+
+### ⚠️ 侧栏模式下画布只占上半部分（同一轮修）
+
+用户实测：操作栏放左/右、默认 50% 缩放时画布**只占上半部分**，下半是空白。
+
+**根因**：`Row` 里 `CanvasPreview` 只给了 `.weight(1f)`（**宽度**权重），
+**没给 `.fillMaxHeight()`** —— `Row` 子项默认高度是「内容高度」，
+于是预览区高度由内容决定，缩放小时就不满。
+
+**修**：侧栏分支两处 `CanvasPreview` 都加 `.fillMaxHeight()`。
+
+### 网格已删除（2026-12-19）
+
+`drawCanvasFrame` 里的网格（`0x1A3380FF`）删掉了，只留**窗口范围框**（`bounds` 轮廓）。
+用户原话："一个无限大的画布里有个 600×600 的网格，还啥都没用，不是很奇怪吗"。
 
 ---
 

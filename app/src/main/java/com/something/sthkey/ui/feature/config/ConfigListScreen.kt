@@ -38,8 +38,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -79,6 +77,8 @@ import com.something.sthkey.domain.config.KeyStrokesConfig
 import com.something.sthkey.domain.style.OverlayStyleDescriptor
 import com.something.sthkey.domain.style.OverlayStyleRegistry
 import com.something.sthkey.domain.style.StyleCategory
+import com.something.sthkey.ui.component.AppDropdownMenu
+import com.something.sthkey.ui.component.AppMenuItem
 import com.something.sthkey.ui.component.ScrollableScreen
 import com.something.sthkey.ui.component.SectionHint
 import com.something.sthkey.ui.MainViewModel
@@ -980,28 +980,37 @@ private fun ConfigActionsMenu(
             fillWidth = false,
         )
 
-        DropdownMenu(
+        /*
+         * ⚠️ SukiSU 风格的 M3 Expressive 菜单（2026-12-19）。
+         */
+        AppDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
-            DropdownMenuItem(
-                text = { Text("导出") },
+            AppMenuItem(
+                text = "导出",
+                index = 0,
+                count = 3,
                 leadingIcon = { Icon(Icons.Default.SaveAlt, contentDescription = null) },
                 onClick = {
                     expanded = false
                     onExport()
                 },
             )
-            DropdownMenuItem(
-                text = { Text("复制") },
+            AppMenuItem(
+                text = "复制",
+                index = 1,
+                count = 3,
                 leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = null) },
                 onClick = {
                     expanded = false
                     onDuplicate()
                 },
             )
-            DropdownMenuItem(
-                text = { Text("删除") },
+            AppMenuItem(
+                text = "删除",
+                index = 2,
+                count = 3,
                 leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                 enabled = !builtIn,
                 onClick = {

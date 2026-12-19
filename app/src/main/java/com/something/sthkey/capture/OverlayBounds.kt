@@ -268,6 +268,24 @@ object OverlayBounds {
      * 这是"位置"这件事的**唯一算法** —— 拖动、滑块、旋转、重置都走它，
      * 免得某个入口忘了夹边界。
      *
+     * ⚠️⚠️ **必须尊重 `layout.movableOffScreen`**（2026-12-19 修）。
+     * ============================================================
+     * 之前这里写死 `clamp(...)` —— 于是：
+     * - 开关打开后，把窗口拖到屏外，**关闭可触摸/重开悬浮窗** → `applyPosition`
+     *   走这里又夹回屏内；
+     * - **滑块调位置**也拖不出屏（滑块也走 `applyPosition`）。
+     *
+     * 用户实测："开启可移出屏幕外时，滑块调整位置也仍然无法拖到屏幕外"。
+     *
+     * 同一个开关在**拖动**那条路上是生效的（那里调的是 `clampOrFree`）——
+     * 但 `resolvePosition` 这一路没接上，于是"只有拖动能出屏"。
+     *
+     * 现在改用 [clampOrFree] —— 与拖动那条路**同一个算法**。
+     *
+     * ⚠️ **横竖屏切换**也靠这里：用户把窗口摆在横屏边缘（比如 x = 2000），
+     * 转竖屏（宽 1080）时若被夹回，再转回横屏就跑到 1080 附近了。
+     * 开了"可移出屏幕外"就不夹 —— 转回来位置还在。
+     *
      * @param defaultX/defaultY 用户从未拖动过时用的初始位置
      */
     fun resolvePosition(
@@ -278,12 +296,13 @@ object OverlayBounds {
         windowHeight: Int,
         screenWidth: Int,
         screenHeight: Int,
-    ): Pair<Int, Int> = clamp(
+    ): Pair<Int, Int> = clampOrFree(
         x = layout.positionX(defaultX),
         y = layout.positionY(defaultY),
         windowWidth = windowWidth,
         windowHeight = windowHeight,
         screenWidth = screenWidth,
         screenHeight = screenHeight,
+        movableOffScreen = layout.movableOffScreen,
     )
 }

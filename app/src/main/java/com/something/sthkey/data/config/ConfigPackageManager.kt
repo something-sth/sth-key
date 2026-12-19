@@ -101,11 +101,29 @@ object ConfigPackageManager {
         val modelMissing: Boolean = false,
         val packageFormatVersion: Int,
         val packageAppVersion: String,
+        /** 导出平台（manifest 的 `platform`）；老包为空串 */
+        val packagePlatform: String = "",
+        /** 导出时间（Unix 毫秒）；老包为 0 */
+        val exportedAt: Long = 0L,
     ) {
-        /** 是否需要给用户看"有差异"的提示 */
+        /**
+         * 是否需要给用户看"有差异"的提示。
+         *
+         * ⚠️ 判据要和 [ImportReportContent] 里**实际会显示差异小节的条**对齐
+         * （2026-12-18 修）：之前漏了 `reusedFonts` / `reusedModels`
+         * 与 `otherStyleKeys`。
+         *
+         * 漏的后果：标题写「导入成功」，内容里却列着"复用了已有的字体"
+         * 或"属于别的样式的字段" —— 明明有差异却报成功，用户看着矛盾。
+         *
+         * ⚠️ `importedFonts` / `importedModels` **不算**差异 ——
+         * 那是正常导入的新资源，本来就是成功的一部分。
+         */
         val hasDifferences: Boolean
             get() = unknownKeys.isNotEmpty() || missingKeys.isNotEmpty() ||
-                missingFonts.isNotEmpty() || modelMissing
+                missingFonts.isNotEmpty() || modelMissing ||
+                reusedFonts.isNotEmpty() || reusedModels.isNotEmpty() ||
+                otherStyleKeys.isNotEmpty()
     }
 
     /** 导入失败的原因（用于给用户明确提示，而不是笼统的"导入失败"） */
@@ -321,7 +339,14 @@ object ConfigPackageManager {
                         ConfigPackageCodec.ENTRY_MANIFEST,
                         ConfigPackageCodec.encodeManifest(
                             config = config,
-                            appVersion = BuildConfig.VERSION_NAME,
+                            /*
+                             * ⚠️ 写进包的是**带平台后缀**的版本号（`2.9.0-Android`），
+                             * 而不是裸的 `VERSION_NAME` ——
+                             * 见 [ConfigPackageCodec.packageAppVersion] 的说明。
+                             */
+                            appVersion = ConfigPackageCodec.packageAppVersion(
+                                BuildConfig.VERSION_NAME,
+                            ),
                             exportedAt = System.currentTimeMillis(),
                             fontFiles = fonts.files.map { it.info },
                             live2d = model?.info,
@@ -871,7 +896,9 @@ object ConfigPackageManager {
                 reusedModels = modelOutcome.reused,
                 modelMissing = modelOutcome.missing,
                 packageFormatVersion = manifest.formatVersion,
+                packagePlatform = manifest.platform,
                 packageAppVersion = manifest.appVersion,
+                exportedAt = manifest.exportedAt,
             ),
         )
     }

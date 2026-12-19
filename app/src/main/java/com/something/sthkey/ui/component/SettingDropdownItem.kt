@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+
 
 /**
  * **下拉选择行**：点一下在**这一行下面**展开菜单，选完收起。
@@ -96,35 +95,26 @@ fun SettingDropdownItem(
         }
 
         /*
-         * ⚠️ `DropdownMenu` 锚在**这一行的 Box** 上（而不是整个屏幕），
+         * ⚠️ 菜单锚在**这一行的 Box** 上（而不是整个屏幕），
          * 所以菜单会贴着这一行弹出 —— 与 SukiSU 的"锚定在按下位置"同一类交互。
+         *
+         * ⚠️ 换成 **SukiSU 风格的 M3 Expressive 菜单**（2026-12-19 用户要求）：
+         * `DropdownMenuPopup` + `DropdownMenuGroup` + `SelectableDropdownMenuItem`。
+         * 选中项现在是**前面带 Check 图标**（原来是右侧一个 "✓" 文字）。
          */
-        DropdownMenu(
+        AppDropdownMenu(
             expanded = expanded,
             onDismissRequest = { expanded = false },
         ) {
             items.forEachIndexed { index, label ->
-                DropdownMenuItem(
-                    text = { Text(label) },
+                AppSelectableMenuItem(
+                    text = label,
+                    selected = index == safeIndex,
+                    index = index,
+                    count = items.size,
                     onClick = {
                         expanded = false
                         onItemSelected(index)
-                    },
-                    trailingIcon = if (index == safeIndex) {
-                        {
-                            /*
-                             * ⚠️ 用勾号而不是 RadioButton:
-                             * 下拉菜单里 RadioButton 会显得像表单，
-                             * 勾号才是 SukiSU 那种菜单的观感。
-                             */
-                            Text(
-                                text = "✓",
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.bodyLarge,
-                            )
-                        }
-                    } else {
-                        null
                     },
                 )
             }

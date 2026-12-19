@@ -134,6 +134,21 @@ fun DebugScreen(
 
     val prefs = remember { AppPrefs.get(context) }
 
+    /*
+     * ============================================================
+     * MCP 服务状态（2026-12-19）
+     * ============================================================
+     * ⚠️ `mcpPortText` 是输入的草稿字符串：用户输入时不该立刻改端口
+     * （打到一半的 "18" 会被当成合法端口重启），
+     * 要点「应用并重启」才生效。
+     */
+    var mcpPortText by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        mcpPortText = com.something.sthkey.mcp.McpSettings.port.toString()
+    }
+    var allowMcpConfig by remember { mutableStateOf(com.something.sthkey.mcp.McpSettings.allowConfig) }
+    var allowMcpOverlay by remember { mutableStateOf(com.something.sthkey.mcp.McpSettings.allowOverlay) }
+
     // 订阅日志计数以触发刷新；这里只观察计数，不承载日志内容本身
     val logVersion by AppLog.updates.collectAsState()
 
@@ -899,6 +914,121 @@ fun DebugScreen(
          * 运行日志
          * ============================================================
          */
+
+        /*
+         * ============================================================
+         * MCP 服务
+         * ============================================================
+         * 给本地 AI 用的 JSON-RPC 端点。
+         *
+         * ⚠️ 三个开关**默认全关**：AI 在用户同意前不该能改配置 / 操作悬浮窗。
+         * ⚠️ 「读取日志」**始终开放**，所以这里没有它的开关。
+         */
+        item { SectionHeader("MCP 服务") }
+
+        item {
+            SettingsCard {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "本机 AI 可通过 127.0.0.1:端口 调用 sth key",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "端点：POST /mcp（JSON-RPC 2.0）· GET /logcat",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                CardDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "监听端口",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OutlinedTextField(
+                        value = mcpPortText,
+                        onValueChange = { mcpPortText = it.filter(Char::isDigit).take(5) },
+                        modifier = Modifier.width(110.dp),
+                        singleLine = true,
+                        isError = mcpPortText.toIntOrNull()?.let {
+                            it < com.something.sthkey.mcp.McpSettings.PORT_MIN ||
+                                it > com.something.sthkey.mcp.McpSettings.PORT_MAX
+                        } ?: false,
+                    )
+                }
+
+                CardDivider()
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (com.something.sthkey.mcp.McpServerState.running) {
+                            "运行中"
+                        } else {
+                            "未运行（${com.something.sthkey.mcp.McpServerState.lastError ?: "未启动"}）"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (com.something.sthkey.mcp.McpServerState.running) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(
+                        onClick = {
+                            val v = mcpPortText.toIntOrNull()
+                            if (v != null) {
+                                com.something.sthkey.mcp.McpServerState.setPort(context, v)
+                                mcpPortText = com.something.sthkey.mcp.McpSettings.port.toString()
+                            }
+                        },
+                    ) {
+                        Text("应用并重启")
+                    }
+                }
+
+                CardDivider()
+
+                SwitchItem(
+                    title = "允许操作配置",
+                    subtitle = "AI 可列出、查看、新建、修改、删除配置",
+                    leadingIcon = Icons.Rounded.Layers,
+                    checked = allowMcpConfig,
+                    onCheckedChange = { v ->
+                        allowMcpConfig = v
+                        com.something.sthkey.mcp.McpSettings.allowConfig = v
+                    },
+                )
+
+                CardDivider()
+
+                SwitchItem(
+                    title = "允许操作悬浮窗",
+                    subtitle = "AI 可开关各配置的悬浮窗",
+                    leadingIcon = Icons.Rounded.Visibility,
+                    checked = allowMcpOverlay,
+                    onCheckedChange = { v ->
+                        allowMcpOverlay = v
+                        com.something.sthkey.mcp.McpSettings.allowOverlay = v
+                    },
+                )
+            }
+        }
+
 
         item { SectionHeader("运行日志") }
 

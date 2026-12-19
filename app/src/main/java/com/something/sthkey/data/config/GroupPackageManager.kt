@@ -160,7 +160,8 @@ object GroupPackageManager {
                 val manifest = GroupPackageCodec.encodeManifest(
                     name = group.name,
                     description = group.description,
-                    appVersion = BuildConfig.VERSION_NAME,
+                    /* ⚠️ 与配置包一致：带平台后缀（`2.9.0-Android`），见 ConfigPackageCodec.packageAppVersion */
+            appVersion = ConfigPackageCodec.packageAppVersion(BuildConfig.VERSION_NAME),
                     configs = refs,
                 )
                 onState?.invoke("正在写入组合清单…")

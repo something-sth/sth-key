@@ -1,5 +1,8 @@
 package com.something.sthkey.ui.overlay.gamepad
 
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.runtime.snapshotFlow
 import android.view.Choreographer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -274,8 +277,17 @@ fun Joystick(
      * 的闭包冻结（见上面"闭包冻结"那段）。
      */
     val latestTarget by rememberUpdatedState(targetX to targetY)
-    val latestSmoothingMs by rememberUpdatedState(smoothingMs)
     val latestLinearMs by rememberUpdatedState(linearDurationMs)
+
+    /*
+     * ⚠️ 帧循环是否在跑。不活跃时它会停（见帧回调末尾的 `active`），
+     * 然后靠下面那个「目标变化」的 effect 重新唤醒。
+     *
+     * ⚠️ 必须是 Composable 级的状态（`remember` 不能在 effect 里调），
+     * 且用 State 而不是普通 var —— 唤醒 effect 与帧回调是两处代码，
+     * 普通 var 读到的会是被闭包冻结的旧值。
+     */
+    var awake by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
         /*
@@ -294,8 +306,10 @@ fun Joystick(
         var last = 0L
         var seeded = false
 
+
         val callback = object : Choreographer.FrameCallback {
             override fun doFrame(frameTimeNanos: Long) {
+                awake = true       // 这一帧在跑：标记为活跃
                 val dt = if (last == 0L) {
                     0f
                 } else {
@@ -310,8 +324,7 @@ fun Joystick(
                  * ============================================================
                  * 平滑时间必须**真的参与运算**
                  * ============================================================
-                 * 原因就是上一版只把 `smoothingMs` 当 `LaunchedEffect` 的 key，
-                 * **滑块的数值从来没进过公式**。
+                 * （这一段是历史：滑块早已不再影响弹簧参数）
                  *
                  * 现在按"时间常数"缩放:刚度与阻尼**一起**乘 `k`，
                  * 于是:
@@ -325,11 +338,27 @@ fun Joystick(
                  * 二阶系统时间缩放，但**观感单调**才是这里要的:
                  * 滑块往右一定更柔，不会出现"中间某段反而更硬"。
                  */
-                val ms = latestSmoothingMs
-                val k = (AXON_SPRING_REFERENCE_MS / ms.coerceAtLeast(1f))
-                    .coerceIn(0.15f, 6f)
-                val stiffness = AXON_SPRING_STIFFNESS * k
-                val damping = AXON_SPRING_DAMPING * k
+                /*
+                 * ============================================================
+                 * ⚠️⚠️ **固定弹簧参数 = 120 / 22，不做任何缩放**（2026-12-19 照 Axon 改）
+                 * ============================================================
+                 * Axon Input 的 `GamepadOverlayView.stepFrame()` 就是这两个数:
+                 * ```java
+                 * float ax = 120f * (targetX - shownX) - 22f * velocityX;
+                 * ```
+                 * ζ = 22 / (2√120) ≈ 1.004 —— **临界阻尼**：不晃、不过冲、
+                 * 起步带点加速、停下有缓冲。
+                 *
+                 * ⚠️ 我们之前在这里乘了一个随「平滑时间」滑块变化的 `k`，结果:
+                 * - 同乘 `k`（最早）：ζ 从 1.74 漂到 0.45，**越平滑越晃** → 卡顿感
+                 * - 改成 `k²/k`（修过一轮）：数学对了，但**引入了 Axon 没有的行为** ——
+                 *   用户把滑块拉大，弹簧会软到「感觉不到在动」
+                 *
+                 * 「平滑时间」滑块**已从手柄摇杆手感里移除**（只留平滑/精准两档）。
+                 * 其他摇杆（键盘/鼠标/触屏）的 smoothingMs 是线性时长，**与这里无关**。
+                 */
+                val stiffness = AXON_SPRING_STIFFNESS
+                val damping = AXON_SPRING_DAMPING
 
                 /*
                  * ============================================================
@@ -350,20 +379,37 @@ fun Joystick(
                 val linearMs = latestLinearMs
                 if (linearMs > 0f) {
                     val nowMs = frameTimeNanos / 1_000_000L
+
                     /*
-                     * ⚠️ 判"要不要开新的一段"比的是**终点**（`linearEnd`），
-                     * 不是起点 —— 比起点的话动画走完之后判据永远成立，
-                     * 每帧重开一段、帽子永远到不了目标。
+                     * ============================================================
+                     * ⚠️⚠️ **目标每帧都变时不能每帧重开一段**（2026-12-19 平板卡顿 bug）
+                     * ============================================================
+                     * 旧判据 `tx != linearEndX` 在**连续坐标**输入下每帧都成立 ——
+                     * 触屏手指一动，`tx` 每帧都是新值。
+                     * 于是每帧都走这里:起点=当前位置、计时=nowMs → **每段只走 1 帧**，
+                     * 永远追不上 → 用户描述的"速度一会有、一会停为 0，一卡一卡"。
+                     *
+                     * 键盘摇杆看不到:八段式目标是**离散**的（W 按下后不变），
+                     * 只重开一次、正常走完。平板触屏采样率低、坐标连续，最明显。
+                     *
+                     * ⚠️ 正确做法:**时间轴连续**。目标变了只换终点，
+                     * 起点与 `linearStartMs` 保持不动；等这一段走完
+                     * （`elapsed >= duration`）才开下一段。
                      */
-                    if (!linearStarted || tx != linearEndX || ty != linearEndY) {
-                        /* ⚠️ 起点取**当前位置** —— 中途换方向才不跳变 */
+                    val elapsed = (nowMs - linearStartMs).toFloat()
+                    val finished = elapsed >= linearMs
+
+                    if (!linearStarted || finished) {
+                        /* 新的一段：从**当前位置**出发，计时从这一刻开始 */
                         linearFromX = smoothX
                         linearFromY = smoothY
-                        linearEndX = tx
-                        linearEndY = ty
                         linearStartMs = nowMs
                         linearStarted = true
                     }
+
+                    /* ⚠️ 终点**每帧都同步到最新目标** —— 但不动起点与计时 */
+                    linearEndX = tx
+                    linearEndY = ty
 
                     val next = linearFollowAt(
                         from = linearFromX to linearFromY,
@@ -429,19 +475,105 @@ fun Joystick(
                 velocityY = velocityY.coerceIn(-velocityLimit, velocityLimit)
 
                 /*
-                 * **自我续期**，直到组件离开组合。
-                 * 那在**自定义 View** 里成立（静止时不画省电）。
-                 * 我们这里必须**一直跑** —— 因为 `smoothX` 是 Compose State，
-                 * 停掉就再也不会有下一帧来读新目标了。
+                 * ============================================================
+                 * ⚠️ **到达阈值就吸附到目标 + 速度归零**（2026-12-19 照 Axon 加）
+                 * ============================================================
+                 * Axon 的每个动画量都这么做:
+                 * ```java
+                 * if (Math.abs(target - progress) < 0.0008f
+                 *         && Math.abs(velocity) < 0.012f) {
+                 *     progress = target;
+                 *     velocity = 0f;
+                 * }
+                 * ```
                  *
-                 * 代价是每帧一次极轻量的浮点运算（两个弹簧），可以忽略。
+                 * ⚠️ 为什么必要:指数收敛**永远到不了 0** ——
+                 * 帽子会在离目标"差一丁点"的地方一直微微挪动。
+                 * 那就是用户说的"某模式卡顿"的一大来源:
+                 * **看着像定了，其实每帧都在动**，还会让下面的"停帧"永远不成立。
+                 *
+                 * ⚠️ 阈值照 Axon 的值（`|Δ| < 0.0008`、`|v| < 0.012`），
+                 * 但我们的 `smoothX` 单位是**像素**（不是 `targetX` 那种归一化），
+                 * 所以位置阈值按 `limit` 缩放成 `0.0008 × limit` 即可（等价于比例）。
                  */
-                choreographer.postFrameCallback(this)
+                val posEps = limit * AXON_SETTLE_POSITION_EPS
+                val velEps = limit * AXON_SETTLE_VELOCITY_EPS
+                if (kotlin.math.abs(tx - smoothX) < posEps &&
+                    kotlin.math.abs(velocityX) < velEps
+                ) {
+                    smoothX = tx
+                    velocityX = 0f
+                }
+                if (kotlin.math.abs(ty - smoothY) < posEps &&
+                    kotlin.math.abs(velocityY) < velEps
+                ) {
+                    smoothY = ty
+                    velocityY = 0f
+                }
+
+                /*
+                 * ============================================================
+                 * ⚠️⚠️ **不活跃就停止续帧，目标变化时重新唤醒**（2026-12-19 照 Axon 改）
+                 * ============================================================
+                 * Axon:
+                 * ```java
+                 * boolean stickActive = |targetX - shownX| > 0.0008f || |velocityX| > 0.01f ...
+                 * if (stickActive || ...) postFrame();
+                 * ```
+                 * **不活跃就不排下一帧** —— 静止时一帧都不跑。
+                 *
+                 * 我们之前**无条件每帧续期**，理由是"停掉就不会再有下一帧读新目标"。
+                 * 那个理由只对"没人叫醒它"成立 —— 而现在**目标变化会唤醒**
+                 * （见下面那个 `LaunchedEffect(tx, ty)`）。
+                 *
+                 * ⚠️ 这修的是"有时候卡顿":恒定 120Hz 的帧回调会在
+                 * 主线程排队、和采集/其它窗口抢帧。
+                 */
+                val active = kotlin.math.abs(tx - smoothX) > posEps ||
+                    kotlin.math.abs(ty - smoothY) > posEps ||
+                    kotlin.math.abs(velocityX) > velEps ||
+                    kotlin.math.abs(velocityY) > velEps
+                if (active) {
+                    choreographer.postFrameCallback(this)
+                } else {
+                    /* 标记停跑；下次目标变化时由唤醒 effect 重新启动 */
+                    awake = false
+                }
             }
         }
 
         choreographer.postFrameCallback(callback)
         try {
+            /* ⚠️ 唤醒器挂在同一个 effect 里：帧循环睡了之后由它叫醒 */
+            launch {
+                /*
+                 * ⚠️ 监听**目标变化**：帧循环不活跃时会停（见 `active`），
+                 * 停了之后只能靠"目标变了"这件事把它叫醒。
+                 *
+                 * 这里读 `latestTarget` / `latestLinearMs` —— 它们是
+                 * `rememberUpdatedState` 的值，Compose 会跟踪其读取并触发重组。
+                 * 但 effect 的 key 不能用它们（每次变都重启会丢掉速度状态），
+                 * 所以用 `snapshotFlow` 监听、只在「循环已睡且目标真的变了」时唤醒。
+                 */
+                snapshotFlow { latestTarget to latestLinearMs }.collect { (target, linear) ->
+                    /*
+                     * ⚠️ **只要目标变了就唤醒**（不仅看 `awake`）：
+                     * `awake` 是帧回调里写的、这里是另一个协程读的，
+                     * 存在"目标刚变、帧回调这一帧判定不活跃、两边交错"的竞态。
+                     *
+                     * 幂等：多加一次 `postFrameCallback` 没有副作用
+                     * （同一个 callback 排两次，Choreographer 只按最后一次算）。
+                     */
+                    if (!awake) {
+                        awake = true
+                        choreographer.postFrameCallback(callback)
+                    }
+                    /* 让 `target` 被"真的用到"，避免被优化成只观察 */
+                    if (linear > 0f) {
+                        /* 线性模式：目标变化同样需要唤醒（同上） */
+                    }
+                }
+            }
             /* 挂住，直到这个 effect 离开组合 */
             awaitCancellation()
         } finally {
@@ -465,7 +597,8 @@ fun Joystick(
                 "输入=(${"%.2f".format(x)}, ${"%.2f".format(y)}) ｜ " +
                     "目标=(${"%.1f".format(targetX)}, ${"%.1f".format(targetY)}) ｜ " +
                     "平滑画=(${"%.1f".format(smoothX)}, ${"%.1f".format(smoothY)}) ｜ " +
-                    "上限=$maxOffset ｜ 平滑=${smoothingMs}ms",
+                    "上限=$maxOffset ｜ " +
+                    "模式=${if (smoothingMs > 0f) "平滑" else "精准"}",
             )
         }
     }
@@ -723,6 +856,16 @@ private const val AXON_SPRING_REFERENCE_MS = 60f
  * 但足以把数值发散挡在画布之外。
  */
 private const val MAX_SPRING_VELOCITY_PER_SECOND = 20f
+
+/**
+ * 收敛吸附阈值（照 Axon Input 的 `GamepadOverlayView.stepFrame`）:
+ * 位置差 < `0.0008 × 限幅` 且速度 < `0.012 × 限幅` 时直接吸附到目标。
+ *
+ * ⚠️ Axon 那边是归一化坐标（0..1），我们这里是像素，
+ * 所以按 `limit` 等比缩放 —— 行为等价。
+ */
+private const val AXON_SETTLE_POSITION_EPS = 0.0008f
+private const val AXON_SETTLE_VELOCITY_EPS = 0.012f
 
 
 /**

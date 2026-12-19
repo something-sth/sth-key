@@ -199,6 +199,68 @@ class AppPrefs private constructor(context: Context) {
 
     /*
      * ============================================================
+     * MCP 服务（2026-12-19）
+     * ============================================================
+     * 端口 + 三个独立开关。
+     *
+     * ⚠️ 三个开关**默认全关**：AI 在用户明确同意前不该能改配置 / 操作悬浮窗。
+     * ⚠️ 日志（get_logcat）**不在任何开关下** —— 详见 McpTools。
+     */
+    var mcpPort: Int
+        get() = prefs.getInt(KEY_MCP_PORT, 18234)
+        set(value) {
+            prefs.edit().putInt(KEY_MCP_PORT, value).apply()
+        }
+
+    var mcpAllowConfig: Boolean
+        get() = prefs.getBoolean(KEY_MCP_ALLOW_CONFIG, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_MCP_ALLOW_CONFIG, value).apply()
+        }
+
+    var mcpAllowOverlay: Boolean
+        get() = prefs.getBoolean(KEY_MCP_ALLOW_OVERLAY, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_MCP_ALLOW_OVERLAY, value).apply()
+        }
+
+    var mcpAllowSettings: Boolean
+        get() = prefs.getBoolean(KEY_MCP_ALLOW_SETTINGS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_MCP_ALLOW_SETTINGS, value).apply()
+        }
+
+    /*
+     * ============================================================
+     * 自定义 Key 编辑器：上次选中的组件（2026-12-19）
+     * ============================================================
+     * JSON 映射 `配置 id → 组件 id`。
+     *
+     * ⚠️ 放在这里（本机）而不是配置里 —— 与悬浮窗设置同一个道理：
+     * 它是使用状态、不随配置导出。详见 `EditorSelection` 的说明。
+     */
+    var editorSelectedComponentsJson: String?
+        get() = prefs.getString(KEY_EDITOR_SELECTED_COMPONENTS, null)
+        set(value) {
+            prefs.edit().putString(KEY_EDITOR_SELECTED_COMPONENTS, value).apply()
+        }
+
+    /*
+     * 预测性返回（2026-12-19）。
+     *
+     * 控制 Android 14+ 的系统预测性返回（enableOnBackInvokedCallback）。
+     * 默认开 —— 开箱即用的系统体验，用户可以关。
+     *
+     * 见 PredictiveBack 的说明（Android 14+ 才生效）。
+     */
+    var predictiveBackEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PREDICTIVE_BACK, true)
+        set(value) {
+            prefs.edit().putBoolean(KEY_PREDICTIVE_BACK, value).apply()
+        }
+
+    /*
+     * ============================================================
      * 当前生效的配置
      *
      * 只存 id，不存配置内容本身：配置内容以后由 zip 包承载，
@@ -951,6 +1013,16 @@ class AppPrefs private constructor(context: Context) {
     private const val KEY_APPEARANCE_COLOR_SPEC = "appearance_color_spec"
     private const val KEY_APPEARANCE_NAV_RAIL = "appearance_nav_rail"
     private const val KEY_APPEARANCE_NAV_RAIL_EXPANDED = "appearance_nav_rail_expanded"
+
+    /* MCP 服务 */
+    private const val KEY_MCP_PORT = "mcp_port"
+    private const val KEY_MCP_ALLOW_CONFIG = "mcp_allow_config"
+    private const val KEY_MCP_ALLOW_OVERLAY = "mcp_allow_overlay"
+    private const val KEY_MCP_ALLOW_SETTINGS = "mcp_allow_settings"
+
+    /* 自定义 Key 编辑器：上次选中的组件 */
+    private const val KEY_EDITOR_SELECTED_COMPONENTS = "editor_selected_components"
+    private const val KEY_PREDICTIVE_BACK = "predictive_back_enabled"
 
         /**
          * 悬浮窗尚未被拖动过的位置标记。

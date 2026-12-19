@@ -474,25 +474,6 @@ internal fun LazyListScope.joystickStyleSections(
                 },
             )
 
-            /*
-             * 选了「平滑」之后才细调时间 —— 精准模式没有"平滑时间"可言。
-             *
-             * ⚠️ 平滑时间为 0 时**整个滑块都不显示**，避免出现
-             * "拖了没反应"（渲染层看到 0 会直接走精准分支）。
-             */
-            if (js.smoothingMs > 0f) {
-                CardDivider()
-
-                SliderRow(
-                    label = "平滑时间",
-                    value = js.smoothingMs,
-                    valueRange = 10f..JOYSTICK_SMOOTHING_MAX,
-                    display = "%.0f ms".format(js.smoothingMs),
-                    onValueChange = { v ->
-                        applyChange { it.copy(joystick = it.joystick.copy(smoothingMs = v)) }
-                    },
-                )
-            }
         }
     }
 

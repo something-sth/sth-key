@@ -58,12 +58,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
+import com.something.sthkey.domain.custom.EditorSelection
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clipToBounds
@@ -214,8 +216,46 @@ fun CustomLayoutEditorScreen(
      */
     val draft = remember(config.id) { CustomLayoutDraft(config.custom) }
 
+    /** 导入 / 导出这类磁盘操作与 Toast 都要用（`EditorSelection` 读选中也要） */
+    val context = LocalContext.current
+
+    /*
+     * ============================================================
+     * 选中的组件：**恢复上次的选择**（2026-12-19 用户要求）
+     * ============================================================
+     * 之前每次进来都选第一个组件 —— 用户每次都要重新点一下。
+     * 现在从 [EditorSelection] 读上次的选中，**每个配置各记各的**。
+     *
+     * ⚠️ **可能对不上**：组件被删了 / 恢复默认布局了 / 换了设备。
+     * 所以读出来的 id 必须**在当前组件列表里存在**才采用，否则退回第一个。
+     * （不能直接采用 —— 选中一个不存在的 id 会让属性面板空着、框也不显示。）
+     */
     var selectedId by remember {
-        mutableStateOf<String?>(draft.current.components.firstOrNull()?.id)
+        val saved = EditorSelection.get(context, config.id)
+        val valid = saved?.takeIf { id -> draft.current.components.any { it.id == id } }
+        mutableStateOf(valid ?: draft.current.components.firstOrNull()?.id)
+    }
+
+    /*
+     * ⚠️⚠️ **选中变化就立刻保存**（2026-12-19 用户要求"实时保存"）。
+     * ============================================================
+     * 第一版用 `DisposableEffect` 的 `onDispose` 存 —— 只在正常离开页面时跑。
+     * 用户提醒："要不实时保存，这样大退也能记录此时编辑的组件"
+     *
+     * 确实：`onDispose` 在**进程被系统杀掉 / 强行停止 / 划掉任务**时不会执行，
+     * 那几秒之前点的组件就丢了。
+     *
+     * 现在改成 `LaunchedEffect(selectedId)` —— 选中一变就写。
+     *
+     * ⚠️ 开销很小：
+     * - `SharedPreferences.apply()` 是**异步**的（不阻塞主线程）；
+     * - 选中变化频率低（用户点击才变，不是每帧）。
+     *
+     * ⚠️ 只在 `selectedId` 非空时写 —— 空值表示"什么都没选"
+     * （比如组件全删了），这时写进去反而更乱。
+     */
+    LaunchedEffect(selectedId) {
+        selectedId?.let { EditorSelection.set(context, config.id, it) }
     }
     var editingListenFor by remember { mutableStateOf<KeyComponent?>(null) }
     /*
@@ -272,9 +312,6 @@ fun CustomLayoutEditorScreen(
      * 选择器根本没起来 —— 漏掉任何一种都会让对话框莫名其妙地自己弹出来。
      */
     var reopenFontPicker by remember { mutableStateOf(false) }
-
-    /** 导入 / 导出这类磁盘操作与 Toast 都要用 */
-    val context = LocalContext.current
 
     /** 字体导入是磁盘操作，要放协程里 */
     val scope = rememberCoroutineScope()
@@ -505,64 +542,169 @@ fun CustomLayoutEditorScreen(
          * 面板也是从**这里**往下展开，而不是底部弹起 ——
          * 底部弹起会盖住画布下半部分，而调图层时最需要看的就是画布的前后关系。
          */
+        /*
+         * ⚠️⚠️ **图层按钮的容器 = 与屏幕左缘对齐的 `Box`**（2026-12-19 最终版）。
+         * ============================================================
+         * 试过两种"对齐"写法，都不对：
+         *
+         * 1. 按钮自己 `.padding(start = 8)` + 面板 `offset.x = 8` →
+         *    面板比按钮偏右 8dp；
+         * 2. `Box(padding(horizontal = 8))` + 面板 `offset.x = 0` →
+         *    **还是空一块**：`Popup` 的 `anchorBounds` 取的是 **Box 的位置**
+         *    （`positionInWindow()`，见 Compose `Popup.kt`），而 Box 的 padding
+         *    只是把**子项**往里推，Box 自己的 bounds 还在 0 ——
+         *    于是"Box 的左上角就是按钮左缘"这个假设不成立。
+         *
+         * ✅ 现在：**容器 Box 不设 padding**（bounds 在 0），按钮自己
+         *    `.padding(start = 8.dp)`、面板 `offset.x = 8dp` ——
+         *    两者都从 0 起算，8 对 8，**严格对齐**。
+         */
         Box {
-            IconButton(
-                onClick = { showLayerPanel = true },
-                modifier = Modifier.padding(start = 4.dp),
+            /* ⚠️ 记：面板的 `offset.x` 必须等于下面的 `padding(start = 8.dp)` */
+            /*
+             * ⚠️ 图层入口从 IconButton 换成**长条按钮**（2026-12-19 用户要求）：
+             * > "顶栏只有一个图层按钮，设计个 icon button 太小了不合适，
+             * >   我建议换成长 button，icon+text，示例：图层 icon + 图层 text
+             * >   + · + 当前选中组件名称"
+             *
+             * 理由：
+             * - 纯图标没有文字，新用户不知道这是什么；
+             * - 顶栏下面那一行只有它，右边全是空的 —— 长条能把整行撑起；
+             * - `图层 · 当前组件名` 等于给顶栏加了个"你现在在编辑谁"的指示器，
+             *   不用看属性面板确认。
+             */
+            Row(
+                /*
+                 * ⚠️ **宽度 = 图层面板宽度**（`LAYER_PANEL_WIDTH` = 220dp）。
+                 * ============================================================
+                 * 迭代过程（用户三次反馈）：
+                 * 1. "顶栏只有一个图层按钮，icon button 太小了不合适" → 改成长条按钮
+                 * 2. "整行也奇怪，展开的图层并不长，这样多此一举" → 去掉 `fillMaxWidth`
+                 * 3. "长度与图层菜单宽度一致，组件名称多的省略号" → **定为 220dp**
+                 *
+                 * 取面板同宽的好处：展开的浮层正好对着按钮的左右边，视觉上是一体的。
+                 *
+                 * ⚠️ `background(color, shape)` 自带形状 —— 不需要 `clip`。
+                 */
+                modifier = Modifier
+                    /*
+                     * ⚠️⚠️ **顺序：先 `width` 再 `padding(start)`**（2026-12-19）。
+                     * ============================================================
+                     * Compose 的 modifier 是**链式**的：`padding` 在 `width` 前 →
+                     * 宽度从 padding **内层**算起，按钮总宽 = 8 + 220；
+                     * `padding` 在 `width` 后 → 按钮总宽 = 220，内容左右各缩 12。
+                     *
+                     * 我们要求**总宽 220 = 面板宽度**，所以必须 `width` 在前。
+                     */
+                    .width(LAYER_PANEL_WIDTH)
+                    /*
+                     * ============================================================
+                     * ⚠️⚠️ **`background` 必须在 `padding` 之前**（2026-12-19 找到的真 bug）
+                     * ============================================================
+                     * 用户："面板左边有缝"。
+                     *
+                     * 根因不是面板偏移 —— 是**按钮的背景没铺到左边 8dp**：
+                     * 原来写成 `.padding(start = 8).background(...)`，
+                     * 而 Compose 里 `background` 画在**它的 modifier 所在的那一层**，
+                     * 在 padding 之后就只覆盖 padding 内侧 →
+                     * **按钮最左边 8dp 是透明的**，看起来像"缝"。
+                     *
+                     * 正确顺序：`width → background → clickable → padding`：
+                     * - `background` 铺满整个 220dp（包括左边那 8）
+                     * - `clickable` 也覆盖整个 220dp（点击区完整）
+                     * - `padding` 只把**内容**往里缩
+                     *
+                     * 🔑 **anchor / offset 都不用动**：面板与按钮都是 0..220。
+                     */
+                    .background(
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shape = RoundedCornerShape(12.dp),
+                    )
+                    .clickable { showLayerPanel = true }
+                    /* 内容左右留白：12 + 8（左边额外的 8 见上） */
+                    .padding(start = 20.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Icon(Icons.Filled.Layers, contentDescription = "图层")
+                Icon(
+                    imageVector = Icons.Filled.Layers,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "图层",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                /*
+                 * ⚠️ 只在**有选中组件**时显示 `· 名字`：
+                 * 没选中时（组件全删了）只显示"图层"，不要留一个孤零零的 "·"。
+                 */
+                selected?.let { comp ->
+                    Text(
+                        text = "·",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = comp.displayName(),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        /*
+                         * ⚠️ 按钮宽度固定成 220 后，文本必须 `weight(1f)` ——
+                         * 否则长名字会把 Row 撑破（或 ellipsis 不生效）。
+                         * 这是"占满剩余空间"，不是把按钮撑满整行。
+                         */
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
 
             if (showLayerPanel) {
                 /*
-                 * ⚠️ 浮层用 `DropdownMenu` 而不是 `Popup`：
-                 * 它自带"点外部关闭"与进出场动画，且天然锚定在按钮下方。
+                 * ⚠️ 从 `DropdownMenu` 换成 `LayerPanelPopup`（2026-12-19）。
+                 * ============================================================
+                 * `DropdownMenu` 的淡入 + 缩放更像"菜单"，跟"从按钮下方展开
+                 * 一块面板"的感觉不搭；而它的高度也被 Item 的 48dp 基准限制。
                  *
-                 * ⚠️ 但它**内容会跟着菜单一起测量**，所以宽度要在内部自己限制
-                 * （见 `LayerPanel` 的 modifier）。
+                 * 现在是自己画的浮层：高度 0 → 目标高度展开（200ms），
+                 * 点外部关闭由 `Popup(onDismissRequest)` 负责。
                  */
-                /*
-                 * ⚠️ **面板背景必须不透明**（`surfaceContainer`）：
-                 * 图层行之间是**留缝**分隔的，如果菜单底色透明，
-                 * 缝里会透出菜单外的画布 —— 看起来像破洞。
-                 */
-                DropdownMenu(
-                    expanded = true,
-                    onDismissRequest = { showLayerPanel = false },
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ) {
-                    LayerPanel(
-                        components = settings.components,
-                        selectedId = selectedId,
-                        onSelect = { id -> selectedId = id },
-                        onToggleHidden = { id ->
-                            draft.commit { layout ->
-                                layout.copy(
-                                    components = layout.components.map { c ->
-                                        if (c.id == id) c.withHidden(!c.hidden) else c
-                                    },
-                                )
-                            }
-                        },
-                        onReorder = { order ->
-                            draft.commit { layout ->
-                                /* ⚠️ 按 id 重排：order 是目标顺序，用它重建列表 */
-                                val byId = layout.components.associateBy { it.id }
-                                layout.copy(components = order.mapNotNull { byId[it] })
-                            }
-                        },
-                        onAdd = { showAddDialog = true },
-                        onDuplicate = {
-                            selected?.let { source ->
-                                val copy = duplicateComponent(source, settings)
-                                draft.add(copy)
-                                selectedId = copy.id
-                            }
-                        },
-                        /* 删除走确认弹窗，与「恢复默认布局」同一个待遇 */
-                        onDelete = { selected?.let { target -> pendingDelete = target } },
-                    )
-                }
+                LayerPanelPopup(
+                    components = settings.components,
+                    selectedId = selectedId,
+                    onSelect = { id -> selectedId = id },
+                    onToggleHidden = { id ->
+                        draft.commit { layout ->
+                            layout.copy(
+                                components = layout.components.map { c ->
+                                    if (c.id == id) c.withHidden(!c.hidden) else c
+                                },
+                            )
+                        }
+                    },
+                    onReorder = { order ->
+                        draft.commit { layout ->
+                            /* ⚠️ 按 id 重排：order 是目标顺序，用它重建列表 */
+                            val byId = layout.components.associateBy { it.id }
+                            layout.copy(components = order.mapNotNull { byId[it] })
+                        }
+                    },
+                    onAdd = { showAddDialog = true },
+                    onDuplicate = {
+                        selected?.let { source ->
+                            val copy = duplicateComponent(source, settings)
+                            draft.add(copy)
+                            selectedId = copy.id
+                        }
+                    },
+                    /* 删除走确认弹窗，与「恢复默认布局」同一个待遇 */
+                    onDelete = { selected?.let { target -> pendingDelete = target } },
+                    onDismiss = { showLayerPanel = false },
+                )
             }
         }
 
@@ -570,6 +712,20 @@ fun CustomLayoutEditorScreen(
 
         if (sidePanel) {
             Row(modifier = Modifier.weight(1f)) {
+                /*
+                 * ⚠️⚠️ **`CanvasPreview` 要 `.fillMaxHeight()`**（2026-12-19 用户报的 bug）。
+                 * ============================================================
+                 * 用户实测：**操作栏放到左/右时，默认 50% 缩放下画布只占上半部分、
+                 * 下半部分是空白**；调到 105% 左右才填满。
+                 *
+                 * 根因：`Row` 的子项**默认高度是「内容高度」**，不是容器高度。
+                 * 之前只给了 `.weight(1f)`（这是宽度权重）—— 高度就由
+                 * `BoxWithConstraints` 的内容决定。而内容尺寸又跟缩放有关，
+                 * 于是缩小时（`zoom=0.5`）画布就只占上半截。
+                 *
+                 * 加上 `.fillMaxHeight()` 后，预览区始终撑满 `Row` 的高度，
+                 * 画布底色/居中计算都基于完整的预览区尺寸。
+                 */
                 if (side == EditorPanelSide.LEFT) {
                     SidePanelSlot(side = side, content = panelContent)
                     VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -577,7 +733,9 @@ fun CustomLayoutEditorScreen(
                         settings = settings,
                             overallTextScalePercent = config.customTextScalePercent,
                         selectedId = selectedId,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         showWindowFrame = showWindowFrame,
                         showSelectedFrame = showSelectedFrame,
                         canvasColor = canvasColor,
@@ -587,7 +745,9 @@ fun CustomLayoutEditorScreen(
                         settings = settings,
                             overallTextScalePercent = config.customTextScalePercent,
                         selectedId = selectedId,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
                         showWindowFrame = showWindowFrame,
                         showSelectedFrame = showSelectedFrame,
                         canvasColor = canvasColor,
@@ -1548,14 +1708,36 @@ private fun CanvasPreview(
          * 放不下时 `centerShift = 0`，画布左上角钉在原点，不会再漂。
          * 用户想看别处就靠 `pan`。
          */
-        val contentLeftDp = bounds.offsetX * scaleDp
-        val contentTopDp = bounds.offsetY * scaleDp
-        val freeWidthDp = maxWidth.value - bounds.width * scaleDp
-        val freeHeightDp = maxHeight.value - bounds.height * scaleDp
+        /*
+         * ============================================================
+         * ⚠️⚠️ **居中 / 取景要用「容器尺寸」，不能用 `bounds`**（2026-12-19 修）
+         * ============================================================
+         * 用户实测："每次进入画布自动定位很偏，偏左/偏右/偏上都有"。
+         *
+         * 根因：容器（下面那个 `Box`）的尺寸是 `canvasExtentX × scale`，
+         * 而这里算居中用的是 `bounds.width` ——
+         * **两者只在 `canvasLeft == 0` 时才相等**。
+         *
+         * 当组件在负坐标（这份配置里 `x = -550`）时：
+         * - 容器从 `-550` 开始，宽 `1150`
+         * - `offsetX` 按 `bounds`（宽 882）凑居中
+         * → 差一个 `canvasLeft × scale`，画面就偏了。
+         *
+         * 现在统一用容器的左边界/尺寸：
+         * - `containerLeftDp` = `canvasLeftX × scale`（容器起点）
+         * - `containerWidthDp` = `canvasExtentX × scale`
+         * 这样无论有没有负坐标，居中都是对的。
+         */
+        val containerLeftDp = canvasLeftX(bounds) * scaleDp
+        val containerTopDp = canvasTopY(bounds) * scaleDp
+        val containerWidthDp = canvasExtentX(bounds, canvasWidth) * scaleDp
+        val containerHeightDp = canvasExtentY(bounds, canvasHeight) * scaleDp
+        val freeWidthDp = maxWidth.value - containerWidthDp
+        val freeHeightDp = maxHeight.value - containerHeightDp
         val centerShiftXDp = maxOf(freeWidthDp / 2f, 0f)
         val centerShiftYDp = maxOf(freeHeightDp / 2f, 0f)
-        val offsetXDp = centerShiftXDp - contentLeftDp + panX
-        val offsetYDp = centerShiftYDp - contentTopDp + panY
+        val offsetXDp = centerShiftXDp - containerLeftDp + panX
+        val offsetYDp = centerShiftYDp - containerTopDp + panY
 
         Box(
             modifier = Modifier
@@ -1579,6 +1761,14 @@ private fun CanvasPreview(
                  */
                 .wrapContentSize(unbounded = true)
                 .graphicsLayer {
+                    /*
+                     * ⚠️ **不要再在这里扣 `canvasLeft`**（2026-12-19）。
+                     * ============================================================
+                     * 上面算 `offsetXDp` 时已经扣过一次（`containerLeftDp`）——
+                     * 这里再扣就变成**双倍偏移**（负坐标的配置会偏到屏幕外）。
+                     *
+                     * 所以这里只用已经含了容器偏移的 `offsetXDp/offsetYDp`。
+                     */
                     translationX = offsetXDp * localDensity.density
                     translationY = offsetYDp * localDensity.density
                 }
@@ -1882,30 +2072,23 @@ private fun DrawScope.drawCanvasFrame(
     showWindowFrame: Boolean,
 ) {
     val pxPerBase = scale * density
-    val baseStep = 40f
-    val step = (baseStep * pxPerBase).coerceAtLeast(8f).let { raw ->
-        val unit = 20f * pxPerBase
-        if (unit <= 0f) raw else (raw / unit).toInt().coerceAtLeast(1) * unit
-    }
 
-    // 网格
-    val gridColor = Color(0x1A3380FF)
-    var x = step
-    while (x < size.width - 0.5f) {
-        drawLine(gridColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = 1f)
-        x += step
-    }
-    var y = step
-    while (y < size.height - 0.5f) {
-        drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1f)
-        y += step
-    }
+    /*
+     * ⚠️ **网格已删**（2026-12-19 用户要求）。
+     * ============================================================
+     * 用户原话：
+     * > "一个无限大的画布里有个 600×600 的网格，还啥都没用，不是很奇怪吗"
+     *
+     * 网格原本是"定位区刻度"的可视化 —— 但定位区已经不再是 600×600 的框
+     * （容器现在按内容包围盒 ∪ 定位区算），网格跟着容器铺满只是干扰。
+     *
+     * 现在只画**窗口范围框**（下面那段），它标的是真正的悬浮窗大小。
+     */
 
     /*
      * 窗口范围：**真正的悬浮窗大小**（内容包围盒）。实线 + 主题色。
      *
-     * ⚠️ 这条线是"摆出来的东西在屏幕上占多大"的**唯一**提示，
-     * 而且它标出的边界正是"组件贴到边界外会被裁"的那条线 ——
+     * ⚠️ 这条线是"摆出来的东西在屏幕上占多大"的**唯一**提示 ——
      * 所以默认开着，只在用户主动关掉时才不画。
      */
     if (showWindowFrame && bounds.visible) {
@@ -1984,11 +2167,36 @@ private const val COMPOSE_MAX_CANVAS_DP = 8_000f
  * 牵动组件摆放与边框绘制两处，风险远大于收益。
  */
 private fun canvasExtentX(bounds: CustomLayout.Bounds, baseCanvas: Float): Float =
-    maxOf(baseCanvas, bounds.offsetX + bounds.width, 0f)
+    /*
+     * ⚠️⚠️ **要把负坐标也包进来**（2026-12-19，用户报的 "宽 882 的组件只画到 600"）。
+     * ============================================================
+     * 之前是 `maxOf(600, offsetX + width)` —— 只考虑**从 0 起**到右端。
+     * 一旦组件的 x 为负（这份配置里最大的那个是 x = -550、宽 882），
+     * 容器取的是 600，而组件从 -550 开始画 → **-550..0 那段在容器外、被裁掉**，
+     * 屏幕上看起来"组件被截成 600"。
+     *
+     * 但蓝框（`drawCanvasFrame` 的 `drawRect`）是 `drawBehind` 画的，
+     * `DrawScope` 不裁剪 → 它画得出负坐标那段。
+     * 这就是用户说的"多余部分能被选中蓝框识别但渲染不出来"。
+     *
+     * 现在容器覆盖 `min(0, offsetX) .. max(600, offsetX + width)`，
+     * 宽度是右端减左端；内容再整体右移 `-left`（见下面的 `translationX`）。
+     */
+    maxOf(baseCanvas, bounds.offsetX + bounds.width) - canvasLeftX(bounds)
 
 /** 竖向，见 [canvasExtentX] 的说明 */
 private fun canvasExtentY(bounds: CustomLayout.Bounds, baseCanvas: Float): Float =
-    maxOf(baseCanvas, bounds.offsetY + bounds.height, 0f)
+    maxOf(baseCanvas, bounds.offsetY + bounds.height) - canvasTopY(bounds)
+
+/**
+ * 画布容器的**左边界**（基础单位）：负坐标的组件要求容器往左扩。
+ *
+ * ⚠️ 正常情况下 `bounds.offsetX >= 0` → 返回 0（容器从 0 开始，与以前一样）。
+ */
+private fun canvasLeftX(bounds: CustomLayout.Bounds): Float = minOf(0f, bounds.offsetX)
+
+/** 画布容器的**上边界**，见 [canvasLeftX] */
+private fun canvasTopY(bounds: CustomLayout.Bounds): Float = minOf(0f, bounds.offsetY)
 /**
  * 复制一份组件、改掉 [CustomComponent.hidden]（2026-12-13 图层功能）。
  *

@@ -8,6 +8,7 @@ import com.something.sthkey.capture.CaptureController
 import com.something.sthkey.core.log.AppLog
 import com.something.sthkey.core.log.CrashLogger
 import com.something.sthkey.core.prefs.AppPrefs
+import com.something.sthkey.core.system.PredictiveBack
 import com.something.sthkey.data.config.ConfigStore
 import com.something.sthkey.data.live2d.Live2DModelImporter
 import com.something.sthkey.domain.font.bitmap.BitmapFontStore
@@ -67,6 +68,21 @@ class SthKeyApplication : Application() {
         super.onCreate()
 
         CrashLogger.install(this)
+
+        /*
+         * ⚠️ **预测性返回**（2026-12-19，照 SukiSU 的 `KernelSUApplication`）。
+         *
+         * ⚠️ 必须在 `onCreate` 里**尽早**做 —— 系统读的是 ApplicationInfo 上的
+         * 标记，太晚改不会生效。
+         *
+         * ⚠️ 隐藏 API 调用失败**不影响启动**（PredictiveBack.apply 内部
+         * runCatching）—— 最差退回系统的非预测性返回。
+         *
+         * ⚠️ 清单里也要有 `android:enableOnBackInvokedCallback="true"` ——
+         * 静态属性是**前提**，运行时开关只是"在已启用的前提下"控制
+         * （没有它，这个隐藏方法调用也不会让预测性返回生效）。
+         */
+        PredictiveBack.apply(applicationInfo, AppPrefs.get(this).predictiveBackEnabled)
 
         AppLog.i("App", "主进程启动（$packageName / ${currentProcessName()}）")
 
@@ -145,6 +161,20 @@ class SthKeyApplication : Application() {
          * 表现是"全部关掉之后监听仍然不停"。
          */
         OverlayLayouts.pruneMissing(this, ConfigStore.get(this).all().map { it.id }.toSet())
+
+        /*
+         * ============================================================
+         * MCP 本地 HTTP 服务（2026-12-19）
+         * ============================================================
+         * 用户要求「软件运行时自动启动一个本地端口」。
+         *
+         * ⚠️ 端口与开关都存在 [AppPrefs] 里；这里只负责「启动」。
+         * ⚠️ 绑定失败不弹窗（可能是端口被占用）—— 调试页会显示
+         * 失败原因，用户改端口后 [McpServerState.setPort] 会重启。
+         */
+        com.something.sthkey.mcp.McpServerState.initContext(this)
+        runCatching { com.something.sthkey.mcp.McpServerState.ensureStarted(this) }
+            .onFailure { AppLog.w("App", "启动 MCP 服务失败：${it.message}") }
     }
 
     /**

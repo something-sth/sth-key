@@ -23,8 +23,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -39,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.something.sthkey.ui.component.AppDropdownMenu
+import com.something.sthkey.ui.component.AppMenuItem
 import com.something.sthkey.domain.config.ConfigGroup
 import com.something.sthkey.domain.config.KeyStrokesConfig
 
@@ -184,19 +184,26 @@ fun GroupCard(
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
 
-                        DropdownMenu(
+                        /*
+                         * ⚠️ SukiSU 风格的 M3 Expressive 菜单（2026-12-19）。
+                         */
+                        AppDropdownMenu(
                             expanded = menuOpen,
                             onDismissRequest = { menuOpen = false },
                         ) {
-                            DropdownMenuItem(
-                                text = { Text("导出组合") },
+                            AppMenuItem(
+                                text = "导出组合",
+                                index = 0,
+                                count = 2,
                                 onClick = {
                                     menuOpen = false
                                     onExport()
                                 },
                             )
-                            DropdownMenuItem(
-                                text = { Text("解散组合") },
+                            AppMenuItem(
+                                text = "解散组合",
+                                index = 1,
+                                count = 2,
                                 onClick = {
                                     menuOpen = false
                                     onDissolve()

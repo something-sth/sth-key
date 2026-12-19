@@ -104,9 +104,6 @@ fun IncomingFileDialog(
     /* ⚠️ 状态机而不是几个布尔:几个布尔会出现"既在识别又在显示结果"的中间态 */
     var phase by remember(request) { mutableStateOf<Phase>(Phase.Sniffing) }
 
-    /** 是否展开「导入报告」（外部导入的配置包） */
-    var showReport by remember(request) { mutableStateOf(false) }
-
     /*
      * 识别：进来就做，不等用户点确定（他首先要知道"这文件能不能用"）。
      */
@@ -173,10 +170,28 @@ fun IncomingFileDialog(
                             .lastOrNull()
                         if (configReport != null) {
                             Spacer(modifier = Modifier.height(4.dp))
-                            TextButton(onClick = { showReport = !showReport }) {
-                                Text(if (showReport) "收起导入报告" else "查看导入报告")
-                            }
-                            if (showReport) ImportReportContent(configReport)
+                            /*
+                             * ⚠️⚠️ **不再折叠**（2026-12-18 用户反馈"外部导入还是折叠的"）。
+                             *
+                             * 之前这里是一场两层折叠：
+                             * 1. 外层一个「查看导入报告」按钮；
+                             * 2. `ImportReportContent` 里面还有一层「展开详情」。
+                             *
+                             * 我把里层去掉了，但外层这个按钮还在 ——
+                             * 于是从外部导入点进来，看到的**仍是"折叠的"报告**。
+                             * 配置页的导入没有这层按钮（它直接显示），
+                             * 两条入口就不一样了。
+                             *
+                             * 现在两边都直接展开，行为一致。
+                             */
+                            /*
+                             * ⚠️ `showImportedLine = false`：
+                             * 上面的 `ResultList` 已经写了配置名和「已导入为配置」，
+                             * 这里再显示「已导入「配置名」」就是重复（用户截图反馈）。
+                             *
+                             * 这里只保留"包从哪来"与"导入报告"两部分。
+                             */
+                            ImportReportContent(configReport, showImportedLine = false)
                         }
                         if (current.results.any { it is ItemResult.FontOk || it is ItemResult.ModelOk }) {
                             Spacer(modifier = Modifier.height(10.dp))

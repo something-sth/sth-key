@@ -91,6 +91,10 @@ import com.something.sthkey.ui.overlay.overlayWindowHeightPx
 import com.something.sthkey.ui.overlay.overlayWindowWidthPx
 import java.io.File
 import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
 
 
 
@@ -291,27 +295,37 @@ fun HomeScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 /*
-                 * ⚠️ 顺序很关键，与 SukiSU 同款：
+                 * ⚠️ 顺序很关键：
                  *   1. `padding(innerPadding)` —— 避让顶栏（折叠顶栏的当前高度，Scaffold 会给）
-                 *   2. `padding(bottom = LocalBottomBarInset)` —— 额外避让悬浮底栏
-                 *   3. `nestedScroll(...)` —— 顶栏折叠要收滚动偏移
-                 *   4. `verticalScroll(...)` —— 真正的滚动容器
-                 *   5. `padding(horizontal)` —— 内容左右留白
+                 *   2. `nestedScroll(...)` —— 顶栏折叠要收滚动偏移
+                 *   3. `verticalScroll(...)` —— 真正的滚动容器
+                 *   4. `padding(horizontal).padding(bottom = ...)` —— **内容内边距**
                  *
-                 * ⚠️ 前两步必须在 `verticalScroll` **之前**：那样它们算"容器退让"，
-                 * 滚动区整体变小；放到之后会变成"内容内边距"，滚动区不变，
-                 * 底部避让就失效了（之前主页最后一个配置被底栏挡住就是这个原因）。
+                 * ⚠️⚠️ **底部避让必须放在 `verticalScroll` 之后**（2026-12-18 修）。
+                 * ============================================================
+                 * 之前 `.padding(bottom = LocalBottomBarInset)` 放在 `verticalScroll`
+                 * **之前**，那是"容器退让" —— 滚动容器整体变矮，
+                 * 容器底下露出一截外层 Scaffold 的 `surfaceContainer`。
+                 * 底栏本来该"浮在内容上"，结果它背后多了一块**实心背景**，
+                 * 悬浮观感就没了（用户反馈）。
                  *
-                 * ⚠️ `nestedScroll` 也必须在 `verticalScroll` **之前**（外层），
+                 * 放到 `verticalScroll` **之后**是"内容内边距"：
+                 * 滚动容器仍然从顶部贯到屏幕最底、内容也铺得到底，
+                 * 只是最后一项会被推到胶囊上方 —— 这才是"浮在内容上"。
+                 *
+                 * ⚠️ 与 `ScrollableScreen` 一致（它用 `contentPadding.bottom = 24 + inset`），
+                 * 两个页面避让底栏的方式现在统一了。
+                 *
+                 * ⚠️ `nestedScroll` 仍必须在 `verticalScroll` **之前**（外层），
                  * 否则收不到滚动偏移，大标题永远不收缩。
                  */
                 .padding(innerPadding)
-                .padding(bottom = LocalBottomBarInset.current)
                 .let { m ->
                     LocalTopBarScrollConnection.current?.let { m.nestedScroll(it) } ?: m
                 }
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
+                .padding(horizontal = 16.dp)
+                .padding(bottom = LocalBottomBarInset.current),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Spacer(modifier = Modifier.height(4.dp))
@@ -781,8 +795,70 @@ private fun WorkStatusCard(
      * ⚠️ 那"失败"怎么让人看出来?靠**文字本身**（`CaptureState.label`
      * 就是「监听失败」）加下面那行原因。状态靠语义表达，不靠换色。
      */
-    val containerColor = MaterialTheme.colorScheme.primary
-    val contentColor = MaterialTheme.colorScheme.onPrimary
+    /*
+     * ============================================================
+     * ⚠️⚠️ **两种卡片视觉**（2026-12-19 用户要求）
+     * ============================================================
+     * 用户原话：
+     * > "主页的监听卡片现在的样式只修改文字，卡片本身没有变过，
+     * >   我想同步 sukisu，未安装时的卡片样式很瞩目，正好可以沿用至未监听"
+     * > "还要考虑一个启动中，这个也沿用未安装就行，两种状态足矣"
+     *
+     * | 状态 | 卡片 | 来源 |
+     * |---|---|---|
+     * | **监听中**（RUNNING） | `primary` 实心 + 同心圆 | 现在的 ActiveStatusCard |
+     * | **其余**（未监听 / 启动中 / 失败） | `surfaceBright` + **虚线边框** | SukiSU 的 `InactiveStatusCard` |
+     *
+     * ⚠️ 「启动中」「失败」都归到"不在状态"这一边 —— 用户说"两种状态足矣"，
+     * 而且这两种的视觉信息（"现在没在监听"）是一样的。
+     * 具体是哪种靠**大字**（`captureState.label`）区分。
+     *
+     * ⚠️ **动画**：颜色用 `animateColorAsState` 平滑过渡（不突变）。
+     * 用户："一个平滑的动画我觉得也是需要的"。
+     *
+     * | 属性 | 起 → 止 | 时长 |
+     * |---|---|---|
+     * | 容器色 | surfaceBright ↔ primary | 300ms |
+     * | 内容色 | onSurface ↔ onPrimary | 300ms |
+     * | 描边色 | outline ↔ transparent | 300ms |
+     *
+     * 只做颜色过渡，不做位移/缩放 —— 这是状态指示，不是交互反馈。
+     */
+    val active = captureState == CaptureState.RUNNING
+
+    val containerColor by animateColorAsState(
+        targetValue = if (active) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceBright
+        },
+        animationSpec = tween(durationMillis = 300),
+        label = "workStatusContainer",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        animationSpec = tween(durationMillis = 300),
+        label = "workStatusContent",
+    )
+    /*
+     * 虚线边框的颜色：在状态 → 透明（看不见），不在状态 → outline。
+     *
+     * ⚠️ 用颜色渐隐而不是"有/无"切换 —— 有/无会让虚线框**瞬间出现/消失**，
+     * 和容器色一起跳会很突兀。
+     */
+    val borderColor by animateColorAsState(
+        targetValue = if (active) {
+            Color.Transparent
+        } else {
+            MaterialTheme.colorScheme.outline
+        },
+        animationSpec = tween(durationMillis = 300),
+        label = "workStatusBorder",
+    )
 
     /*
      * ⚠️ 角标写的是**通道**，而不是"当前模式"。
@@ -811,11 +887,26 @@ private fun WorkStatusCard(
     ) {
         Box(
             /*
-             * ⚠️ 装饰圆环画在**背景**里（`drawBehind`），不是真的放组件 ——
+             * ⚠️ 装饰画在**背景**里（`drawBehind`），不是真的放组件 ——
              * 放组件会占布局空间，而且会和角标/标题抢触摸事件。
+             *
+             * ⚠️ **两种装饰**（2026-12-19）：
+             * - 在状态（RUNNING）→ 右上角**同心圆**（SukiSU 的 ActiveStatusCard）
+             * - 不在状态 → **虚线边框**（SukiSU 的 InactiveStatusCard）
+             *
+             * ⚠️ 同心圆用 `contentColor.copy(alpha = 0.18f)`，
+             * 虚线框用 `borderColor`（已经动画到 `outline` / 透明）。
+             * 两者叠加时（动画中间态）也不会难看 —— 因为都是很淡的线。
              */
             modifier = Modifier.drawBehind {
-                drawStatusRings(contentColor.copy(alpha = 0.18f))
+                if (active) {
+                    drawStatusRings(contentColor.copy(alpha = 0.18f))
+                }
+                /*
+                 * 虚线边框：颜色动画到 0（透明）时自然看不见。
+                 * ⚠️ `drawDashedBorder` 里描边宽 2dp、圆角 28dp —— 照 SukiSU。
+                 */
+                drawDashedBorder(borderColor)
             },
         ) {
             Column(
@@ -913,6 +1004,36 @@ private fun WorkStatusCard(
  * ⚠️ 参数 [color] 传的是**已经乘过 alpha 的内容色** ——
  * 为什么不在函数里乘:调用方才知道这张卡的对比度够不够。
  */
+/**
+ * 卡片外圈的**虚线边框** —— 照抄 SukiSU 的 `drawDashedBorder`
+ * （`HomeMaterial.kt`）。
+ *
+ * ⚠️ 「未安装」那张卡之所以"很瞩目"，靠的就是这条虚线：
+ * - 上面那张实心 `primary` 卡（在状态）是**实心色块**；
+ * - 这张（不在状态）是**浅底 + 虚线轮廓** → 视觉上"空"、"待办"。
+ *
+ * 参数照搬它们的数值（2dp 描边、28dp 圆角、8dp 实 / 6dp 空），
+ * 自己另编一套不会更协调。
+ *
+ * ⚠️ `topLeft` 与 `size` 要**各缩半个描边宽**：`drawRoundRect` 的描边
+ * 是**居中**画的 —— 不缩的话圆角矩形会超出卡片边界 1dp，被裁掉一半。
+ */
+private fun DrawScope.drawDashedBorder(color: Color) {
+    if (color.alpha <= 0f) return
+    val stroke = 2.dp.toPx()
+    val radius = 28.dp.toPx() - stroke / 2
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(stroke / 2, stroke / 2),
+        size = Size(size.width - stroke, size.height - stroke),
+        cornerRadius = CornerRadius(radius, radius),
+        style = Stroke(
+            stroke,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
+        ),
+    )
+}
+
 private fun DrawScope.drawStatusRings(color: Color) {
     val center = Offset(size.width - 36.dp.toPx(), 32.dp.toPx())
     val stroke = 2.dp.toPx()

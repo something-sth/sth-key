@@ -35,6 +35,7 @@ import com.something.sthkey.domain.config.KeyStrokesConfig
 import com.something.sthkey.domain.custom.MediaComponent
 import com.something.sthkey.domain.media.CustomMediaStore
 import com.something.sthkey.domain.overlay.OverlayLayout
+import com.something.sthkey.domain.custom.EditorSelection
 import com.something.sthkey.domain.overlay.OverlayLayouts
 import com.something.sthkey.domain.ui.AppearanceColorMode
 import com.something.sthkey.domain.ui.AppearancePalette
@@ -478,9 +479,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         OverlayService.stop(context, clearEnabledIds = false)
     }
 
-    /** 让悬浮窗服务重建窗口（开关集合没变、只有内容变了时用） */
+    /**
+     * 让悬浮窗服务重建窗口（开关集合没变、只有内容变了时用）。
+     *
+     * ⚠️⚠️ **不要在这里加 `if (!hasAnyOverlay) return`**（2026-12-19 修长期 bug）。
+     * ============================================================
+     * 服务端 `syncWindows()` 的逻辑是"按 [OverlayLayouts.enabledIds] 同步窗口"，
+     * 它**也会拆窗口**（`removed.forEach { removeWindow(it) }`）——
+     * 所以"集合变空了"恰恰是必须通知服务的一种情况：
+     *
+     * | 场景 | 之前 | 结果 |
+     * |---|---|---|
+     * | 删掉最后一个开着的配置 | `overlayEnabledIds` 变空 → early return | 服务**没收到通知**，窗口一直挂着 |
+     *
+     * 正确做法是**照样通知**：服务收到后会读到空集合，
+     * 把剩下的窗口全部拆掉并自行退出。
+     *
+     * ⚠️ 服务不在跑时 `OverlayService.refresh` 自己会 `isRunning()` 判断后返回，
+     * 多调一次没有代价。
+     */
     fun refreshOverlay() {
-        if (!hasAnyOverlay) return
         OverlayService.refresh(getApplication())
     }
 
@@ -566,6 +584,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val clamped = percent.coerceIn(70, 130)
         prefs.uiScalePercent = clamped
         uiScalePercent = clamped
+    }
+
+    /**
+     * 预测性返回（Android 14+）。
+     *
+     * ⚠️ **改完要重启应用才生效** —— `ApplicationInfo.setEnableOnBackInvokedCallback`
+     * 是应用级的标记，已启动的 Activity 在创建时就定了它的 back 回调方式。
+     * 与 SukiSU 一致（它也是在 `Application.onCreate` 里读这个值）。
+     */
+    var predictiveBackEnabled by mutableStateOf(prefs.predictiveBackEnabled)
+        private set
+
+    fun applyPredictiveBack(enabled: Boolean) {
+        prefs.predictiveBackEnabled = enabled
+        predictiveBackEnabled = enabled
+        /*
+         * ⚠️ 立即尝试应用到 ApplicationInfo（虽然当前 Activity 不会变化，
+         * 但下次启动进程 / 新 Activity 会读到新值）。
+         */
+        com.something.sthkey.core.system.PredictiveBack.apply(
+            getApplication<Application>().applicationInfo,
+            enabled,
+        )
     }
 
     /** Live2D 渲染帧率（30/60/90/120）；只影响渲染，不影响物理（物理固定 60） */
@@ -1106,6 +1147,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
          */
         val existing = configStore.all().map { it.id }.toSet()
         OverlayLayouts.pruneMissing(getApplication(), existing)
+        /*
+         * ⚠️ 配置删了，编辑器"上次选中的组件"记录也要清 ——
+         * 否则本机会越攒越多（与 OverlayLayouts 同一个道理）。
+         */
+        EditorSelection.pruneMissing(getApplication(), existing)
         overlayEnabledIds = OverlayLayouts.enabledIds(getApplication())
         overlayLayouts = OverlayLayouts.all(getApplication())
 

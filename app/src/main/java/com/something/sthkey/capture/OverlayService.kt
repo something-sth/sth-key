@@ -8,6 +8,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
+import kotlin.math.roundToInt
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.PixelFormat
@@ -1058,6 +1059,36 @@ runCatching { if (old.host.parent != null) windowManager.removeView(old.host) }
          * 这一点很重要，因为下面那段注释记录了当年去掉它的两个副作用。
          */
         if (movableOffScreen) {
+            /*
+             * ============================================================
+             * ⚠️⚠️ **只加 `FLAG_LAYOUT_NO_LIMITS`，不要加 `FLAG_LAYOUT_IN_SCREEN`**
+             * ============================================================
+             * 2026-12-19 我照着 Axon 的 `OverlayDragSafety.windowFlags`
+             * 把两个标志都加上了 —— **那是错的**，用户立刻发现：
+             *
+             * > "开启可移出屏幕外时，向左悬浮窗会向上动一点，
+             * >   竖屏时向上，横屏时向左，关闭时则向下/右"
+             *
+             * 原因就在 `FLAG_LAYOUT_IN_SCREEN` 改了**坐标原点**：
+             *
+             * | 模式 | 坐标原点 | 竖屏例子 |
+             * |---|---|---|
+             * | 关闭 | **内容区**（状态栏下方 / 导航栏右侧） | 原点在 (0, statusBar) |
+             * | 开启（带 IN_SCREEN） | **整屏**左上角 | 原点在 (0, 0) |
+             *
+             * 所以**同一个 `x/y` 值**，开启后窗口就"跳"了一个状态栏高度
+             * （竖屏 = 向上）；横屏时导航栏/刘海在左 → 跳一个导航栏宽度（向左）。
+             * 关掉开关又跳回去 —— 正是用户描述的那个方向随屏幕方向变化的位移。
+             *
+             * ⚠️ Axon 能加，是因为它**所有**位置都按整屏算（它的
+             * `savePosition` / `applyPosition` 用的是 `DisplayMetrics`
+             * 的整屏尺寸）。sth key 的位置一直按**内容区**存
+             * （`OverlayBounds.screenSize` 也取内容区），所以不能只加一个标志。
+             *
+             * 结论：**两个模式用同一个原点** —— 都不加 `IN_SCREEN`。
+             * `NO_LIMITS` 单独加就已经能让窗口跑到屏幕外（它只放开**边界**，
+             * 不改**原点**）—— 这正是我们想要的。
+             */
             flags = flags or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
         }
         return flags
@@ -1285,13 +1316,20 @@ runCatching { if (old.host.parent != null) windowManager.removeView(old.host) }
         val (finalX, finalY) = if (inset.first == 0 && inset.second == 0) {
             x to y
         } else {
-            OverlayBounds.clamp(
+            /*
+             * ⚠️ **同样要尊重 `movableOffScreen`**（2026-12-19）——
+             * 上面 resolvePosition 已经改成 clampOrFree 了，
+             * 这里如果还用 clamp，开了"可移出屏幕外"且带 Live2D 背景时
+             * 窗口还是会被夹回屏内（只有 Live2D 背景那一种样式会中招）。
+             */
+            OverlayBounds.clampOrFree(
                 x = x - inset.first,
                 y = y - inset.second,
                 windowWidth = window.params.width,
                 windowHeight = window.params.height,
                 screenWidth = screen.first,
                 screenHeight = screen.second,
+                movableOffScreen = layout.movableOffScreen,
             )
         }
 
@@ -1573,15 +1611,24 @@ runCatching { if (old.host.parent != null) windowManager.removeView(old.host) }
 
         windows.forEach { (configId, window) ->
             val layout = OverlayLayouts.of(this, configId)
+            /*
+             * ⚠️ 用 `roundToInt()` 而不是 `toInt()`（2026-12-19）。
+             * ============================================================
+             * `toInt()` 是**截断** —— 每次转屏都会把小数部分丢掉。
+             * 用户转来转去几轮之后，"位置和最开始差一点"就积出来了
+             * （用户原话："再横屏悬浮窗就与之前调的偏一点"）。
+             *
+             * 改成四舍五入后误差最多 ±0.5px，来回转两次基本能回到原值。
+             */
             val baseX = if (layout.baseX == OverlayLayout.POSITION_UNSET) {
                 OverlayLayout.POSITION_UNSET
             } else {
-                (layout.baseX * scaleX).toInt()
+                (layout.baseX * scaleX).roundToInt()
             }
             val baseY = if (layout.baseY == OverlayLayout.POSITION_UNSET) {
                 OverlayLayout.POSITION_UNSET
             } else {
-                (layout.baseY * scaleY).toInt()
+                (layout.baseY * scaleY).roundToInt()
             }
 
             OverlayLayouts.update(this, configId) {

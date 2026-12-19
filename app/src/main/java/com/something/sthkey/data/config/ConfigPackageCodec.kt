@@ -63,6 +63,14 @@ object ConfigPackageCodec {
     /** 当前包格式版本 */
     const val FORMAT_VERSION = 1
 
+    /**
+     * 导出平台标识（写入 manifest 的 `platform`）。
+     *
+     * ⚠️ **不要**把它拼进 `BuildConfig.VERSION_NAME` —— 那个值要拿去做
+     * 公告已读比对与版本大小比较，加后缀会把逻辑搞坏（见 `packageAppVersion`）。
+     */
+    const val PLATFORM_ANDROID = "android"
+
     /** 导出后缀 */
     const val EXTENSION = ".sthkey"
 
@@ -123,6 +131,27 @@ object ConfigPackageCodec {
     const val LIVE2D_URI_PREFIX = "sthkey-live2d://"
 
     /**
+     * 写进 manifest 的应用版本号：`2.9.0-Android`。
+     *
+     * ============================================================
+     * ⚠️ 为什么**不直接改 `BuildConfig.VERSION_NAME`**
+     * ============================================================
+     * 那个值有 13 处引用，其中两处是**逻辑比较**：
+     * - 公告已读判断（`announcementVersion != VERSION_NAME`）
+     * - 检查更新（`info.isNewerThan(versionCode, versionName)`）
+     *
+     * 给它加后缀，等于让"版本号"这个语义在比较时变成 `2.9.0-Android`，
+     * 与 `version.json` 里的 `2.9.0` 对不上，换平台后更乱。
+     *
+     * 所以**只在包 manifest 这一处**拼平台后缀 —— 它的用途就是
+     * "让导入方知道这份包从哪个平台的哪个版本导出来的"，
+     * 而跨平台（将来有 Windows 端）时这个信息正是必需的。
+     *
+     * ⚠️ 将来 Windows 端写 `2.9.0-Windows` 即可，函数不用改。
+     */
+    fun packageAppVersion(versionName: String): String = "$versionName-Android"
+
+    /**
      * 元信息。
      *
      * @param format 固定为 [FORMAT_ID]，导入时校验
@@ -136,6 +165,16 @@ object ConfigPackageCodec {
         val format: String,
         val formatVersion: Int,
         val appVersion: String,
+        /**
+         * 导出平台（[PLATFORM_ANDROID] 等）。
+         *
+         * ⚠️ 与 [appVersion] 的后缀是冗余的，但**不该只靠字符串解析**：
+         * 将来版本号里若出现连字符（预发布 `2.9.0-rc1`），
+         * 靠 split('-') 取平台就会分错。字段明确、字符串给人看。
+         *
+         * 老包没有这个字段 → 空串，按 Android 处理（没有别的平台过）。
+         */
+        val platform: String = "",
         val exportedAt: Long,
         val name: String,
         val description: String,
@@ -219,6 +258,7 @@ object ConfigPackageCodec {
         put("format", FORMAT_ID)
         put("formatVersion", FORMAT_VERSION)
         put("appVersion", appVersion)
+        put("platform", PLATFORM_ANDROID)
         put("exportedAt", exportedAt)
         put("name", config.name)
         put("description", config.description)
@@ -380,6 +420,7 @@ object ConfigPackageCodec {
                 format = FORMAT_ID,
                 formatVersion = json.optInt("formatVersion", 1),
                 appVersion = json.optString("appVersion"),
+                platform = json.optString("platform"),
                 exportedAt = json.optLong("exportedAt", 0L),
                 name = json.optString("name").ifBlank { "未命名配置" },
                 description = json.optString("description", ""),

@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import android.os.Build
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brightness1
 import androidx.compose.material.icons.filled.Brightness3
@@ -348,6 +350,30 @@ fun ThemeScreen(
                         SettingSubtitlesVisibility.set(prefs, enabled)
                     },
                 )
+            }
+        }
+
+        /*
+         * ---------------- 预测性返回 ----------------
+         *
+         * ⚠️ **只在 Android 14+ 显示**（用户要求："针对低 sdk 用户隐藏 miuix 相关设置"）。
+         * 预测性返回是 Android 14 的系统 API —— 低版本就算显示这个开关也没用。
+         */
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            item { SectionHeader("系统") }
+
+            item {
+                SettingsCard {
+                    SwitchItem(
+                        title = "预测性返回",
+                        subtitle = "返回时预览上一页（Android 14+）",
+                        leadingIcon = Icons.AutoMirrored.Filled.ArrowBack,
+                        checked = viewModel.predictiveBackEnabled,
+                        onCheckedChange = { enabled ->
+                            viewModel.applyPredictiveBack(enabled)
+                        },
+                    )
+                }
             }
         }
     }

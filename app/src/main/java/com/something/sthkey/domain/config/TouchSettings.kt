@@ -488,11 +488,34 @@ object TouchFeelSpec {
     const val SIZE_SCALE_MIN = 0.3f
     const val SIZE_SCALE_MAX = 1.5f
 
+    /**
+     * 夹到合法范围。
+     *
+     * ⚠️⚠️ **新加字段必须补进这里**（2026-12-19 修"模式被重置回平滑"）。
+     * ============================================================
+     * 之前这个函数只传了 `deadZone` / `sensitivity` / `smoothingMs` 三项，
+     * **`mode` 与 `durationMs` 没传** —— 于是构造出来的新对象用它们的默认值
+     * （`mode = SMOOTH`、`durationMs = 120`）。
+     *
+     * 而解码时会走 `clamp`，于是每次读配置:
+     * > 用户选的「常规」→ 被 `clamp` 抹回「平滑」
+     *
+     * 表现是"设了常规，保存退出软件，重新又变为平滑"。
+     *
+     * ⚠️ 以后给 [TouchStickFeel] 加字段，**必须同时补进这个构造** ——
+     * 这里是最容易漏、而且漏了不会编译报错的地方（因为都有默认值）。
+     */
     fun clamp(feel: TouchStickFeel): TouchStickFeel = TouchStickFeel(
         deadZone = feel.deadZone.coerceIn(DEAD_ZONE_MIN, DEAD_ZONE_MAX),
         sensitivity = feel.sensitivity.coerceIn(SENSITIVITY_MIN, SENSITIVITY_MAX),
         smoothingMs = feel.smoothingMs.coerceIn(SMOOTHING_MIN, SMOOTHING_MAX),
+        mode = feel.mode,
+        durationMs = feel.durationMs.coerceIn(FOLLOW_DURATION_MIN, FOLLOW_DURATION_MAX),
     )
+
+    /** 跟随时长（「常规」模式走完一段要多久）的范围；与键盘摇杆那个一致 */
+    const val FOLLOW_DURATION_MIN = 10f
+    const val FOLLOW_DURATION_MAX = 1000f
 
     fun clampScale(scale: Float): Float = scale.coerceIn(SIZE_SCALE_MIN, SIZE_SCALE_MAX)
 }
