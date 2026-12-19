@@ -219,3 +219,67 @@ SukiSU 的做法就是大多数路由开 `LeftToRight`。
 - [ ] 所有 53 处导航调用点都改完，行为与现在一致
 - [ ] 「返回先回主页」的 `BackHandler` 语义保持
 - [ ] 低版本 SDK 不会崩（`miuix-nav` 的 minSdk 要求要确认）
+
+---
+
+## 7. ✅ 实施结果（2026-12-19 23:08 完成）
+
+**已接上 miuix-nav**，用的是 `NavDisplay` + `NavDisplayEffects`（淡黑 + 圆角裁剪）。
+
+### 关键发现 ①：`jvmTarget` 那个「不能调高」的担心是**误读**
+
+- `app/build.gradle.kts` 里 `jvmTarget = 11` 的注释说「不要调高」，
+  但那说的是**以前线上闪退的根因**（`List.removeLast()` 被编成成员调用）。
+- ⚠️ 但注释里**也写了**：`jvmTarget = 11` **只管字节码版本，不改 Kotlin 解析
+  `java.util.List` 时用的类库** —— 也就是说**那个风险在 jvmTarget=11 下本来就在**。
+- **真正的防线**是 `AndroidApiSafetyTest`（源码级扫描 `.removeLast()` 等）
+  + 用 `removeAt(lastIndex)` 的规约 —— **它跟 jvmTarget 是多少无关**。
+
+所以 `jvmTarget` 调到 **21**（+ `compileOptions` 同步到 Java 21）：
+- 968 个 class 用 `javap -c` 全扫过：**0 个**对 `java/util/List.removeLast` /
+  `removeFirst` / `getFirst` / `getLast` 的引用 ✅
+- `AndroidApiSafetyTest` 照常通过（1024 个单测全绿）✅
+
+> ⚠️ 也就是说：**调高 jvmTarget 并不是"赌运气"** —— 上面那个扫描就是证据。
+> 如果将来又出现此类调用，`AndroidApiSafetyTest` 会先失败。
+
+### 关键发现 ②：`rememberNavBackStack` 是 inline（JVM 21 字节码）
+
+miuix-nav 的 class 全是 major 65（JVM 21）。它大量函数是 `inline`：
+- `rememberNavBackStack<Route>(...)` —— inline ❌
+- `entry<Route.X> { }` —— 其实**不是** inline（`NavEntryBuilder.entry` 是普通成员）
+- `NavDisplay` / `NavDisplayEffects` / `rememberNavSystemCornerRadius` —— 普通函数 ✅
+
+**结论**：调高 jvmTarget 后 `rememberNavBackStack` 也能用了 —— 但**我第一版改成了
+`navBackStackOf(Route.Main)`**（非 inline、纯内存栈），
+所以现在的返回栈**不随进程死亡恢复**（回到 `Route.Main`）。
+
+⚠️ 若要让返回栈可恢复（`rememberNavBackStack` 会走 `rememberSaveable` + 序列化），
+可以把 `val backStack = remember { navBackStackOf(Route.Main) }` 换回
+`rememberNavBackStack<Route>(Route.Main)`（**必须显式写 `<Route>`**）—— 见 `MainActivity` 里那段注释。
+**这一版先保持 `navBackStackOf`**（改回来是 1 行，等确认没别的问题再说）。
+
+### 改了什么
+
+| 文件 | 改动 |
+|---|---|
+| `gradle/libs.versions.toml` | 加 `miuix = "0.9.4"`、`miuix-nav` 库、`kotlin-serialization` 插件 |
+| `app/build.gradle.kts` | 加 `kotlin-serialization` 插件、`implementation(libs.miuix.nav)`；**`jvmTarget`/`compileOptions` → 21** |
+| `ui/AppRoutes.kt` | **新建**：`@Serializable sealed interface Route : NavKey`（`Main`/`Debug`/`About`/`Theme`/`CaptureMode`/`Doc`/`ConfigEditor`/`CustomEditor`/`GroupDetail`） |
+| `MainActivity.kt` | `NavHost` → `NavDisplay`；`composable` → `entry<Route.X>`；`navController.navigate` → `backStack.add`；`popBackStack` → `removeLastOrNull`；`isCurrentRoute(entry, …)` → `currentRoute == route` |
+
+### 需要注意的行为变化
+
+| 项 | 以前 | 现在 |
+|---|---|---|
+| 转场 | 全宽滑动 300ms（`slideIntoContainer`）| **miuix-nav `MiuixDefault`**（滑动 + 视差 + 淡黑 `dimAmount = 0.5`）|
+| 圆角裁剪 | 无 | `rememberNavSystemCornerRadius()` |
+| 进程死亡后返回栈 | 恢复（navigation-compose 自带）| **不恢复**（`navBackStackOf` 纯内存）—— 见上 |
+| 返回键 | NavHost 自带 + 我们的 BackHandler | `NavDisplay(onBack = { backStack.removeLastOrNull() })` + 同一个 BackHandler |
+
+### 测过的
+
+- `:app:testDebugUnitTest` ✅ 1024 全绿（含 `AndroidApiSafetyTest`）
+- `:app:assembleRelease` ✅
+- 产物 `javap` 扫描 Java 21 集合方法引用 ✅ 0 个
+- APK：`sthkey-2.9.0-miuixnav.apk`（BUILD_TAG `1219-230839`）

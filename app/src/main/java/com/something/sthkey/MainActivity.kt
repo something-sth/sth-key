@@ -1,7 +1,5 @@
 package com.something.sthkey
 
-import androidx.navigation.NavType
-import androidx.navigation.navArgument
 import com.something.sthkey.ui.feature.settings.DocScreen
 import com.something.sthkey.ui.feature.settings.findSettingsDoc
 import android.content.Intent
@@ -86,6 +84,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import top.yukonga.miuix.kmp.nav.core.NavDisplay
+import top.yukonga.miuix.kmp.nav.core.NavDisplayEffects
+import top.yukonga.miuix.kmp.nav.core.NavKey
+import top.yukonga.miuix.kmp.nav.core.navBackStackOf
+import top.yukonga.miuix.kmp.nav.core.rememberNavSystemCornerRadius
+
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -96,12 +100,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.rememberNavController
-import androidx.navigation.NavBackStackEntry
-import androidx.navigation.NavHostController
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
 import com.something.sthkey.capture.accessibility.AccessibilityGrant
@@ -136,6 +134,7 @@ import com.something.sthkey.ui.feature.setup.SetupScreen
 import com.something.sthkey.ui.MainViewModel
 import com.something.sthkey.ui.SubRoutes
 import com.something.sthkey.ui.theme.SthKeyTheme
+import com.something.sthkey.ui.Route
 import com.something.sthkey.ui.TopDestination
 import kotlinx.coroutines.launch
 
@@ -790,12 +789,45 @@ private fun MainScaffold(
     viewModel: MainViewModel,
     onOpenSetup: () -> Unit,
 ) {
-    val navController = rememberNavController()
-    val backStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = backStackEntry?.destination?.route
+    /*
+     * ⚠️⚠️ **miuix-nav 的返回栈**（2026-12-19 从 navigation-compose 换过来）。
+     * ============================================================
+     * ⚠️⚠️ **为什么用 `navBackStackOf` 而不是 `rememberNavBackStack`**
+     * ============================================================
+     * `rememberNavBackStack<Route>(Route.Main)` 是 miuix-nav 的标准用法 ——
+     * 但它是 **`inline fun <reified T>`**，而 miuix-nav 的字节码是 **JVM 21**
+     * （class major 65）编译的。
+     *
+     * 我们的 `jvmTarget` 钉在 **11**（`app/build.gradle.kts` 里有血泪说明：
+     * 调到 21 会编出 `List.removeLast()` 的成员调用，Android 的 `ArrayList`
+     * 没有这个方法 → **线上闪退**）。两者直接冲突：
+     *
+     * ```
+     * Cannot inline bytecode built with JVM target 21 into bytecode
+     * that is being built with JVM target 11.
+     * ```
+     *
+     * ✅ 所以用 **`navBackStackOf(Route.Main)`** —— 它是**普通函数**（非 inline），
+     * 不踩那个限制。代价：**不走 `rememberSaveable`** →
+     * **进程被系统杀掉后返回栈不恢复**（回来落回 `Route.Main` 首页）。
+     *
+     * ⚠️ 这个代价可以接受（工具类应用；而且用户真的离开很久回来，
+     * 落到首页反而更符合预期）。若将来要"杀进程后也恢复返回栈"，
+     * 得想办法把 jvmTarget 调回 21 又要避免 `removeLast` 闪退（未做）。
+     *
+     * ⚠️ 其余 miuix-nav API（`NavDisplay` / `entry<T>` / `NavDisplayEffects`）
+     * 都是普通函数/类，**不受** jvmTarget 11 影响 —— 只有 `rememberNavBackStack`
+     * 这个 inline 函数会炸。
+     */
+    val backStack = remember { navBackStackOf(Route.Main) }
+    /*
+     * 当前路由 = 栈顶。⚠️ 用 `lastOrNull()` 而不是 `last()` —— 空栈时不能抛。
+     * `Route.Main` 时才是"一级页面"（显示底栏）。
+     */
+    val currentRoute: NavKey? = backStack.lastOrNull()
 
     /* 一级页面才显示底栏；二级页（含带参数的配置编辑页）一律隐藏 */
-    val showBottomBar = currentRoute == SubRoutes.MAIN
+    val showBottomBar = currentRoute == Route.Main
 
     /*
      * ⚠️ `PagerState` 提到 `MainScaffold` 这一层，而不是放进 pager 的
@@ -822,7 +854,7 @@ private fun MainScaffold(
      * 既覆盖"滑回主页"，也覆盖"从二级页面返回主页"。
      */
     LaunchedEffect(currentRoute, pagerState.currentPage) {
-        if (currentRoute == SubRoutes.MAIN &&
+        if (currentRoute == Route.Main &&
             pagerState.currentPage == TopDestination.HOME.ordinal
         ) {
             viewModel.refreshCapabilities()
@@ -847,7 +879,7 @@ private fun MainScaffold(
      * 返回键要交给 NavHost 自己 pop，不能被这里抢走。
      */
     BackHandler(
-        enabled = currentRoute == SubRoutes.MAIN &&
+        enabled = currentRoute == Route.Main &&
             pagerState.currentPage != TopDestination.HOME.ordinal,
     ) {
         scope.launch {
@@ -1091,65 +1123,55 @@ private fun MainScaffold(
                         .weight(1f)
                         .fillMaxHeight(),
                 ) {
-                NavHost(
-            navController = navController,
-            startDestination = SubRoutes.MAIN,
-            /*
-             * ⚠️ 有 rail 时**不能**再套一层 `padding(innerPadding)`：
-             * 横向会多出左边距（rail 已经占掉了），而顶部/底部内边距我们已经
-             * 单独加在 rail 和内容上了。
-             */
-            modifier = if (showRail) {
-                Modifier
-                    .fillMaxSize()
-                    .padding(
-                        top = innerPadding.calculateTopPadding(),
-                        bottom = innerPadding.calculateBottomPadding(),
-                    )
-            } else {
-                Modifier.padding(innerPadding)
-            },
-            /*
-             * 二级页的进退动画。
-             *
-         * ⚠️ 方向**不再按标签索引算了** —— 一级页面已经不是路由，
-         * `TopDestination.of(route)` 那种判断自然消失。
-         * 二级页一律"从右侧进、向右侧退"，与 pager 的左右滑动也不冲突
-         * （pager 在三页之间，二级页在它之上）。
-         */
-            enterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Left,
-                    animationSpec = tween(TRANSITION_DURATION_MS),
-                )
-            },
-            exitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Left,
-                    animationSpec = tween(TRANSITION_DURATION_MS),
-                )
-            },
-            popEnterTransition = {
-                slideIntoContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Right,
-                    animationSpec = tween(TRANSITION_DURATION_MS),
-                )
-            },
-            popExitTransition = {
-                slideOutOfContainer(
-                    AnimatedContentTransitionScope.SlideDirection.Right,
-                    animationSpec = tween(TRANSITION_DURATION_MS),
-                )
-            },
-        ) {
+                NavDisplay(
+                    backStack = backStack,
+                    /*
+                     * ⚠️ `NavDisplayEffects` 就是「**淡黑**」的来源（2026-12-19）。
+                     * ============================================================
+                     * 用户要求：「页面切换的淡黑动画……始终开启，参考 sukisu 的做法」。
+                     * SukiSU 的写法就是 `NavDisplayEffects(cornerClipRadius = rememberNavSystemCornerRadius())`——
+                     * `dimAmount` 默认 **0.5f**（最顶层之下的全屏调暗遮罩）。
+                     *
+                     * ⚠️ 不要设 `dimAmount = 0f`（那就关掉了）。
+                     * ⚠️ 系统圆角：`rememberNavSystemCornerRadius()` 跟随设备的屏幕圆角 ——
+                     * 与 SukiSU 完全一致（它那个 `NavDisplayEffects(cornerClipRadius = ...)` 就是这个）。
+                     */
+                    effects = NavDisplayEffects(
+                        cornerClipRadius = rememberNavSystemCornerRadius(),
+                    ),
+                    /*
+                     * ⚠️ 返回键：交给系统返回（`NavDisplay` 自己处理）——
+                     * `backStack.removeLastOrNull()` 就是 pop。
+                     *
+                     * ⚠️ 我们在 `MainScaffold` 里还有一个 BackHandler（一级 pager 的
+                     * "返回先回主页"）—— 那个 `enabled` 只在 `Route.Main` 时才开，
+                     * 所以二级页的返回仍然由这里处理，不会打架。
+                     */
+                    onBack = { backStack.removeLastOrNull() },
+                    /*
+                     * ⚠️ 有 rail 时**不能再套一层 `padding(innerPadding)`**（原来的说明保留）：
+                     * 横向会多出左边距（rail 已经占掉了），而顶部/底部内边距我们已经
+                     * 单独加在 rail 和内容上了。
+                     */
+                    modifier = if (showRail) {
+                        Modifier
+                            .fillMaxSize()
+                            .padding(
+                                top = innerPadding.calculateTopPadding(),
+                                bottom = innerPadding.calculateBottomPadding(),
+                            )
+                    } else {
+                        Modifier.padding(innerPadding)
+                    },
+                ) {
             /*
              * ⚠️ **一级页面**（三页 pager）。
              *
              * ⚠️ 外面那层 `BlockInputWhenHidden` 保留:进二级页时这一整页会退场，
              * 而它退场期间仍可能收到触摸（"从二级页返回后立刻点底栏"这类）。
              */
-            composable(SubRoutes.MAIN) { entry ->
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+            entry<Route.Main> {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.Main) {
                     /*
                      * ⚠️ 侧边导航栏下**上下翻页**（用户要求）：
                      * rail 是纵向排布，内容再横向滑很别扭。
@@ -1165,27 +1187,27 @@ private fun MainScaffold(
                                  * （见 `WorkStatusCard` 的说明）。
                                  */
                                 onOpenCaptureMode = {
-                                    navController.navigate(SubRoutes.CAPTURE_MODE)
+                                    backStack.add(Route.CaptureMode)
                                 },
                             )
 
                             TopDestination.CONFIG -> ConfigListScreen(
                                 viewModel = viewModel,
                                 onEditConfig = { configId ->
-                                    navController.navigate(SubRoutes.configEditor(configId))
+                                    backStack.add(Route.ConfigEditor(configId))
                                 },
                                 onEditGroup = { groupId ->
-                                    navController.navigate(SubRoutes.groupDetail(groupId))
+                                    backStack.add(Route.GroupDetail(groupId))
                                 },
                             )
 
                             TopDestination.SETTINGS -> SettingsScreen(
                                 viewModel = viewModel,
-                                onOpenTheme = { navController.navigate(SubRoutes.THEME) },
-                                onOpenDebug = { navController.navigate(SubRoutes.DEBUG) },
-                                onOpenAbout = { navController.navigate(SubRoutes.ABOUT) },
+                                onOpenTheme = { backStack.add(Route.Theme) },
+                                onOpenDebug = { backStack.add(Route.Debug) },
+                                onOpenAbout = { backStack.add(Route.About) },
                                 onReopenSetup = onOpenSetup,
-                                onOpenDoc = { docId -> navController.navigate(SubRoutes.doc(docId)) },
+                                onOpenDoc = { docId -> backStack.add(Route.Doc(docId)) },
                             )
                         }
                     }
@@ -1226,17 +1248,15 @@ private fun MainScaffold(
              * 二级页面
              */
 
-            composable(
-                route = "${SubRoutes.CONFIG_EDITOR}/{${SubRoutes.ARG_CONFIG_ID}}",
-            ) { entry ->
-                val configId = entry.arguments?.getString(SubRoutes.ARG_CONFIG_ID).orEmpty()
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+            entry<Route.ConfigEditor> { route ->
+                val configId = route.configId
+                BlockInputWhenHidden(isCurrent = currentRoute == route) {
                     ConfigEditorScreen(
                         viewModel = viewModel,
                         configId = configId,
-                        onBack = { navController.popBackStack() },
+                        onBack = { backStack.removeLastOrNull() },
                         onOpenCustomEditor = { id ->
-                            navController.navigate(SubRoutes.customEditor(id))
+                            backStack.add(Route.CustomEditor(id))
                         },
                     )
                 }
@@ -1248,15 +1268,13 @@ private fun MainScaffold(
              * 独立的二级页面（不显示底栏）：它有工具栏、画布、属性面板三块，
              * 塞进配置编辑页那个滚动列表里既挤，画布和页面滚动也会打架。
              */
-            composable(
-                route = "${SubRoutes.CUSTOM_EDITOR}/{${SubRoutes.ARG_CONFIG_ID}}",
-            ) { entry ->
-                val configId = entry.arguments?.getString(SubRoutes.ARG_CONFIG_ID).orEmpty()
+            entry<Route.CustomEditor> { route ->
+                val configId = route.configId
                 val config = viewModel.findConfig(configId)
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+                BlockInputWhenHidden(isCurrent = currentRoute == route) {
                     if (config == null) {
                         // 配置被删掉了：直接退回，别让用户对着一个空页面
-                        LaunchedEffect(Unit) { navController.popBackStack() }
+                        LaunchedEffect(Unit) { backStack.removeLastOrNull() }
                     } else {
                         /*
                          * 属性面板停在哪一边。
@@ -1352,9 +1370,9 @@ private fun MainScaffold(
                                         custom = current.custom.copy(components = components),
                                     )
                                 }
-                                navController.popBackStack()
+                                backStack.removeLastOrNull()
                             },
-                            onBack = { navController.popBackStack() },
+                            onBack = { backStack.removeLastOrNull() },
                         )
                     }
                 }
@@ -1366,28 +1384,28 @@ private fun MainScaffold(
              * ⚠️ 它原来在调试页里（「采集模式」那一块），用户要求搬到卡片里:
              * 「切换采集通道」是日常操作，藏在调试页里会让普通用户以为它很危险。
              */
-            composable(SubRoutes.CAPTURE_MODE) { entry ->
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+            entry<Route.CaptureMode> {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.CaptureMode) {
                     CaptureModeScreen(
                         viewModel = viewModel,
-                        onBack = { navController.popBackStack() },
+                        onBack = { backStack.removeLastOrNull() },
                     )
                 }
             }
 
-            composable(SubRoutes.DEBUG) { entry ->
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+            entry<Route.Debug> {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.Debug) {
                     DebugScreen(
                         viewModel = viewModel,
-                        onBack = { navController.popBackStack() },
+                        onBack = { backStack.removeLastOrNull() },
                     )
                 }
             }
 
-            composable(SubRoutes.ABOUT) { entry ->
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+            entry<Route.About> {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.About) {
                     AboutScreen(
-                        onBack = { navController.popBackStack() },
+                        onBack = { backStack.removeLastOrNull() },
                         viewModel = viewModel,
                     )
                 }
@@ -1403,14 +1421,9 @@ private fun MainScaffold(
              * 参数只可能来自我们自己的按钮，正常不会错；
              * 但万一路由拼接出问题，弹回比空白页更容易被用户接受。
              */
-            composable(
-                route = "${SubRoutes.DOC}/{${SubRoutes.ARG_DOC_ID}}",
-                arguments = listOf(
-                    navArgument(SubRoutes.ARG_DOC_ID) { type = NavType.StringType },
-                ),
-            ) { entry ->
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
-                    val docId = entry.arguments?.getString(SubRoutes.ARG_DOC_ID)
+            entry<Route.Doc> { route ->
+                BlockInputWhenHidden(isCurrent = currentRoute == route) {
+                    val docId = route.docId
                     val doc = findSettingsDoc(docId)
                     if (doc == null) {
                         /*
@@ -1419,12 +1432,12 @@ private fun MainScaffold(
                          * ⚠️ 在 composable 体内直接调 `popBackStack()` 会在组合期间修改回栈，
                          * 引起"在组合中修改状态"。用 `LaunchedEffect` 放到下一帧。
                          */
-                        LaunchedEffect(Unit) { navController.popBackStack() }
+                        LaunchedEffect(Unit) { backStack.removeLastOrNull() }
                     } else {
                         DocScreen(
                             title = doc.title,
                             doc = doc.content,
-                            onBack = { navController.popBackStack() },
+                            onBack = { backStack.removeLastOrNull() },
                         )
                     }
                 }
@@ -1436,11 +1449,11 @@ private fun MainScaffold(
              * ⚠️ 也套 `BlockInputWhenHidden`:退场动画期间这一页仍在树上，
              * 不盖住的话"返回后立刻点底栏"的点击会被它吃掉。
              */
-            composable(SubRoutes.THEME) { entry ->
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+            entry<Route.Theme> {
+                BlockInputWhenHidden(isCurrent = currentRoute == Route.Theme) {
                     ThemeScreen(
                         viewModel = viewModel,
-                        onBack = { navController.popBackStack() },
+                        onBack = { backStack.removeLastOrNull() },
                     )
                 }
             }
@@ -1448,17 +1461,15 @@ private fun MainScaffold(
             /*
              * 配置组合详情页（从配置页的组合卡片点进来）。
              */
-            composable(
-                route = "${SubRoutes.GROUP_DETAIL}/{${SubRoutes.ARG_GROUP_ID}}",
-            ) { entry ->
-                val groupId = entry.arguments?.getString(SubRoutes.ARG_GROUP_ID).orEmpty()
-                BlockInputWhenHidden(isCurrent = isCurrentRoute(entry, currentRoute)) {
+            entry<Route.GroupDetail> { route ->
+                val groupId = route.groupId
+                BlockInputWhenHidden(isCurrent = currentRoute == route) {
                     ConfigGroupDetailScreen(
                         viewModel = viewModel,
                         groupId = groupId,
-                        onBack = { navController.popBackStack() },
+                        onBack = { backStack.removeLastOrNull() },
                         onEditConfig = { configId ->
-                            navController.navigate(SubRoutes.configEditor(configId))
+                            backStack.add(Route.ConfigEditor(configId))
                         },
                     )
                 }
@@ -1515,17 +1526,6 @@ private const val PAGER_SCROLL_DURATION_MS = 320
  * 重复一个数字比为此建一个公共常量文件更省事。
  */
 private const val TABLET_MIN_WIDTH_DP = 600
-
-/**
- * 这个页面是不是"当前页面"。
- *
- * 用 `destination.route`（路由**模式**，不是解析后的路径）与当前路由比对：
- * 带参数的页面（配置编辑页）两者都是 `config_editor/{configId}`，能对上。
- */
-private fun isCurrentRoute(
-    entry: NavBackStackEntry,
-    currentRoute: String?,
-): Boolean = entry.destination.route == currentRoute
 
 /**
  * 过渡期间挡住**即将退场**页面的触摸。

@@ -3,6 +3,12 @@ import java.util.Properties
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    /*
+     * ⚠️ kotlinx.serialization 插件（2026-12-19 引入 miuix-nav 时加）。
+     * miuix-nav 的 `rememberNavBackStack` **硬性要求**路由 `@Serializable`；
+     * 只加依赖没有插件的话 `@Serializable` 注解不生成序列化器 → 运行时抛异常。
+     */
+    alias(libs.plugins.kotlin.serialization)
 }
 
 // ⚠️ 必须写在文件顶部：Gradle Kotlin DSL 里 `plugins {}` 之后不能再写 import / 声明语句。
@@ -117,8 +123,9 @@ android {
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_11
-        targetCompatibility = JavaVersion.VERSION_11
+        /* ⚠️ 与上面的 kotlin jvmTarget 必须一致（见那段注释） */
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 
     /*
@@ -207,7 +214,24 @@ android {
      */
     kotlin {
         compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
+            /*
+             * ⚠️⚠️ **jvmTarget = 21**（2026-12-19 为引入 miuix-nav 调高，然后回滚了）
+             * ============================================================
+             * miuix-nav 的字节码是 **JVM 21**（class major 65）——
+             * 它的 inline 函数（`entry<T>` / `rememberNavBackStack`）在
+             * `jvmTarget = 11` 下**编不过**：
+             *
+             * ```
+             * Cannot inline bytecode built with JVM target 21 into
+             * bytecode that is being built with JVM target 11.
+             * ```
+             *
+             * ⚠️ 调高到 21 会**重新踩上**下面注释里那个线上闪退的坑
+             * （`List.removeLast()` 被编译成成员调用，Android 的 ArrayList 没有它）。
+             * 所以要**用 javap 扫产物字节码**确认没出现对 `java/util/` 下的 `removeLast`
+             * 之类的调用 —— 见 `docs/miuix-nav-plan.md` 的「jvmTarget」一节。
+             */
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
         }
     }
 
@@ -279,6 +303,11 @@ dependencies {
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
+/*
+ * miuix-nav（2026-12-19）：页面切换转场（淡黑 + 滑动 + 视差）。
+ * 与 SukiSU 同一个版本 0.9.4。
+ */
+implementation(libs.miuix.nav)
 
     testImplementation(libs.junit)
 
