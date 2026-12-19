@@ -1,0 +1,221 @@
+# 引入 miuix-nav：页面切换转场（淡黑 + 滑动）
+
+> 2026-12-19 起草。**状态：规划中，已备份（git `972fc3a`）。**
+> 参考实现：SukiSU 的 `manager/app/src/main/java/com/sukisu/ultra/ui/MainActivity.kt`
+> + `ui/navigation3/Routes.kt` + `ui/navigation3/Navigator.kt`。
+
+---
+
+## 0. 为什么做这个
+
+用户原话：
+
+> 我想引入 miuix，这是一个放了很久的想法，之前写 miuix 一直因为底栏、Kotlin、
+> compose 各种问题，最后都退回了，现在有能力了我想重新引入 miuix，不过我们已经忙活
+> 一天了，完整的 miuix 不太好搞，我建议先引入 **miuix-blur**，把**预测性返回手势**、
+> **页面切换的淡黑动画**给做了吧，这两个的话，前者放在主题设置页，后者**始终开启**，
+> 参考 sukisu 的做法。
+
+**先挑两样做**（不是完整 miuix）：
+
+| 项 | 状态 | 说明 |
+|---|---|---|
+| **预测性返回** | ✅ **已完成** | 不是 miuix 的功能！见下 |
+| **页面切换淡黑动画** | ⬜ **本文范围** | 需要 miuix-nav 的 `NavDisplay` |
+
+### ⚠️ 预测性返回已经做完（且和 miuix 无关）
+
+查了 SukiSU 源码才发现：**预测性返回是 Android 平台的 `OnBackInvokedCallback` 机制**，
+不是 miuix 提供的。SukiSU 在 `KernelSUApplication` 里用 `HiddenApiBypass`
+调 `ApplicationInfo.setEnableOnBackInvokedCallback(Boolean)` 运行时开关。
+
+我们这边已经做完（commit `d45af40` + `972fc3a`）：
+
+1. manifest `android:enableOnBackInvokedCallback="true"`
+2. `core/system/PredictiveBack.kt` —— 封装隐藏 API 调用
+3. `SthKeyApplication.onCreate` 按 `AppPrefs.predictiveBackEnabled` 应用
+4. 主题设置页「系统」区 → 「预测性返回」开关（仅 Android 14+ 显示）
+5. **`navigation-compose` 2.7.7 → 2.9.8**
+
+### ⚠️ 第 5 条是真正的关键（踩过的坑）
+
+第一版做完、用户开关了很多次都没反应。查文档才知道：
+
+> 如需在 Navigation Compose 中使用预测性返回手势，
+> **请确保您使用的是 `navigation-compose 2.8.0` 库或更高版本**。
+
+我们的 `libs.versions.toml` 里是 `2.7.7` —— **版本不够，NavHost 根本不接入预测性返回**。
+升到 2.9.8 之后立刻就好了（用户确认：「没问题了，有了」）。
+
+> ⚠️ 选 2.9.8 而不是 2.8.x：2.9.8 的 release notes 有一条相关修复 ——
+> *Improved NavHost to bolster against possible NullPointerExceptions caused by a
+> race condition with predictive back.*
+>
+> ⚠️ 另外：`MainActivity` 里那个 `rememberNavigationEventDispatcherOwner()`
+> 的注释说「2.7.7 的 NavHost 不提供这个 Local，所以手动补」——
+> 2.9.8 的 NavHost 自己提供，这个手动补的 provider 现在是冗余的（保留无害，没动）。
+
+---
+
+## 1. 「淡黑动画」是什么
+
+**是 miuix-nav 的 `NavDisplay` 转场效果**，不是自己写的遮罩。
+
+SukiSU 的 `MainActivity`（用 `miuix-nav`，零依赖 `androidx.navigation3`）：
+
+```kotlin
+NavDisplay(
+    backStack = navigator.backStack,
+    effects = NavDisplayEffects(cornerClipRadius = rememberNavSystemCornerRadius()),
+    onBack = { ... },
+) {
+    entry<Route.Main>(swipeDismiss = swipeDismiss) { mainScreenEntry() }
+    entry<Route.ColorPalette>(swipeDismiss = swipeDismiss) { ColorPaletteScreen() }
+    ...
+}
+```
+
+`NavDisplayEffects` 就是那个「淡黑」：
+
+| 属性 | 默认值 | 含义 |
+|---|---|---|
+| `dimAmount` | **0.5f** | 最顶层之下的**全屏调暗遮罩**最大 alpha |
+| `enableCornerClip` | true | 顶层 entry 运动期间以平滑圆角裁剪 |
+| `cornerClipRadius` | 0.dp | 裁剪半径（`rememberNavSystemCornerRadius()` 跟随屏幕圆角）|
+| `cornerClipMode` | Leading | 裁哪些角（`All` = 四角全裁，适合卡片类转场）|
+| `backdropColor` | Unspecified | 所有 entry 图层背后的底色 |
+| `blockInputDuringTransition` | false | 转场中途是否拦触摸 |
+
+**转场本身**（滑动 + 视差）由 `NavTransitions` 预设提供，`MiuixDefault` 是：
+
+> 全宽滑动 + 四分之一宽视差 + 被覆盖层轻微透明衰减
+
+`scrimFraction` 曲线由上层的**转场**决定，`dimAmount` 只是**封顶**最大暗度。
+
+---
+
+## 2. 现状（我们项目）
+
+| 项 | 值 |
+|---|---|
+| 导航库 | `androidx.navigation:navigation-compose:2.9.8`（刚升级） |
+| 路由 | `SubRoutes`（`ui/AppNavigation.kt`）—— **字符串路由**，如 `"config_editor/{configId}"` |
+| 转场 | `NavHost` 上已有 `enterTransition` / `exitTransition` / `popEnterTransition` / `popExitTransition`（全宽滑动 300ms） |
+| 一级页 | `HorizontalPager` 三页（主页/配置/设置）—— **不是路由** |
+| 导航调用点 | 53 处，**全部在 `MainActivity.kt`** |
+| `kotlinx.serialization` | ❌ **没有**（miuix-nav 的路由**必须** `@Serializable`）|
+
+### ⚠️ 这是最麻烦的一点
+
+`miuix-nav` 的 `rememberNavBackStack` **硬性要求路由 `@Serializable`**：
+
+> 对 `rememberNavBackStack` 的栈而言，`@Serializable` 是**硬性要求**而非软提示。
+> key 类型未标 `@Serializable` 时，`rememberNavBackStack` 首次组合即抛 `SerializationException`。
+
+所以要加 `kotlinx.serialization` 插件 + 依赖，并把 `SubRoutes` 的**字符串路由改造成 `@Serializable` 的 sealed interface**。
+
+> ⚠️ 备选：`navBackStackOf`（纯内存栈）可以不序列化，但那就**失去「进程死亡后恢复返回栈」**。
+> SukiSU 选了可序列化（它的 `Routes.kt` 每个路由都 `@Serializable` + `@Parcelize`）。
+
+---
+
+## 3. 要做的事
+
+### 3.1 依赖 / 插件
+
+- `gradle/libs.versions.toml` 加 `miuix = "0.9.4"`（与 SukiSU 同版本）
+  - `miuix-nav = { module = "top.yukonga.miuix.kmp:miuix-nav-android", version.ref = "miuix" }`
+- `app/build.gradle.kts`：
+  - `implementation(libs.miuix.nav)`
+  - 加 `kotlinx-serialization` 插件 + `kotlinx-serialization-json` 依赖
+- **`miuix-nav` 的 minSdk 要求待确认**（miuix-blur 要 33；miuix-nav 大概率低得多）。
+  若 > 28，则同 `miuix-blur` 那样用 `tools:overrideLibrary` 绕过（SukiSU 是这么干的）。
+
+### 3.2 路由改造
+
+现在的 `SubRoutes`（字符串）→ `@Serializable sealed interface Route : NavKey`：
+
+```kotlin
+@Serializable
+sealed interface Route : NavKey {
+    @Serializable data object Main : Route
+    @Serializable data object Debug : Route
+    @Serializable data object Theme : Route
+    @Serializable data object About : Route
+    @Serializable data object CaptureMode : Route
+    @Serializable data class Doc(val docId: String) : Route
+    @Serializable data class ConfigEditor(val configId: String) : Route
+    @Serializable data class CustomEditor(val configId: String) : Route
+    @Serializable data class GroupDetail(val groupId: String) : Route
+}
+```
+
+**要改的调用点**（53 处，都在 `MainActivity`）：
+
+| 现在 | 改成 |
+|---|---|
+| `navController.navigate(SubRoutes.THEME)` | `backStack.add(Route.Theme)` |
+| `navController.navigate(SubRoutes.configEditor(id))` | `backStack.add(Route.ConfigEditor(id))` |
+| `navController.popBackStack()` | `backStack.removeLastOrNull()` |
+| `currentRoute == SubRoutes.MAIN` | `backStack.lastOrNull() is Route.Main` |
+| `composable(route) { }` | `entry<Route.X> { }` |
+
+### 3.3 NavHost → NavDisplay
+
+```kotlin
+NavDisplay(
+    backStack = backStack,
+    effects = NavDisplayEffects(
+        cornerClipRadius = rememberNavSystemCornerRadius(),   // 跟随屏幕圆角
+        /* dimAmount 默认 0.5f 就是「淡黑」 */
+    ),
+    onBack = { backStack.removeLastOrNull() },
+) {
+    entry<Route.Main> { ... }
+    ...
+}
+```
+
+⚠️ **`onBack` 要保留我们现有的返回语义**（比如"在配置/设置页按返回先回主页"那个 `BackHandler`）。
+
+### 3.4 手势返回（可选，但 SukiSU 开了）
+
+`entry<Route.X>(swipeDismiss = NavSwipeDirection.LeftToRight) { }` ——
+**默认全部 `None`**（所有内置预设默认都不开），要按路由显式开。
+SukiSU 的做法就是大多数路由开 `LeftToRight`。
+
+---
+
+## 4. 风险 / 未知
+
+| 风险 | 说明 |
+|---|---|
+| **@Serializable 路由改造** | 53 处调用点 + 参数路由（`{configId}` → `data class`）都要改，**容易漏**（漏了编译报错，还算安全） |
+| **一级页 pager** | 我们的三个一级页是 `HorizontalPager`（不是路由）—— 保留不动，`Route.Main` 里还是那个 pager |
+| **`BackHandler` 语义** | `NavDisplay` 有自己的返回处理；我们那个「返回先回主页」的 `BackHandler` 要确认还生效 |
+| **行为变化** | 转场从「全宽滑动」变成 `MiuixDefault`（滑动 + 视差 + 淡黑）—— 视觉上会变，是用户想要的 |
+| **回退** | 已备份（git `972fc3a`）；不行就 `git reset --hard` 回去 |
+
+---
+
+## 5. 参考（SukiSU 源码，本地 `D:\Project\_sukisu\SukiSU-Ultra-main`）
+
+| 文件 | 看什么 |
+|---|---|
+| `manager/app/src/main/java/com/sukisu/ultra/ui/MainActivity.kt` | `NavDisplay` + `NavDisplayEffects` + `entry<Route.X>` 的完整用法 |
+| `.../ui/navigation3/Routes.kt` | `@Serializable sealed interface Route : NavKey` 路由定义 |
+| `.../ui/navigation3/Navigator.kt` | `push` / `pop` 封装（**幂等**：已在栈上的 key 不重复推） |
+| `manager/gradle/libs.versions.toml` | `miuix = "0.9.4"` + 各模块坐标 |
+| `manager/app/build.gradle.kts` | `miuix-nav` 等依赖 |
+
+官方文档：<https://compose-miuix-ui.github.io/miuix/zh_CN/guide/miuix-nav>
+
+---
+
+## 6. 完成标准
+
+- [ ] 二级页进来/返回时有**淡黑 + 滑动**效果（`NavDisplayEffects` 默认 `dimAmount = 0.5`）
+- [ ] 预测性返回（上一轮已做好）仍然工作 —— **不能因为换导航而坏**
+- [ ] 所有 53 处导航调用点都改完，行为与现在一致
+- [ ] 「返回先回主页」的 `BackHandler` 语义保持
+- [ ] 低版本 SDK 不会崩（`miuix-nav` 的 minSdk 要求要确认）
