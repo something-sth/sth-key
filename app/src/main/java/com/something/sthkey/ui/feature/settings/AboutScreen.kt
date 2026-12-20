@@ -247,6 +247,44 @@ fun AboutScreen(
 
         /*
          * ============================================================
+         * 支持的人（2026-12-20）
+         * ============================================================
+         * ⚠️ 名单为空时**整节不显示**（`supporters` 现在是空的，等名单补上
+         * 自动出现）。所以这里用 `if (supporters.isNotEmpty())` 包起来，
+         * 否则会出现一个「支持的人」标题下面空着一张卡。
+         *
+         * ⚠️ 每行**不可点**（用户要求："点击不做交互，简单一些"）——
+         * 所以用的是 `SupporterRow` 而不是 `SettingItem`（后者带 ripple）。
+         */
+        if (supporters.isNotEmpty()) {
+            item { SectionHeader("支持的人") }
+
+            /*
+             * ⚠️ **`essential = true`**（用户要求）—— 这行"顺序不代表排名"是**重要信息**，
+             * 不能被「显示设置项说明」开关隐藏（那开关是给"看着烦的解释文案"用的，
+             * 而这行是防止用户误读成排行榜的事实说明）。
+             */
+            item {
+                SectionHint(
+                    text = "顺序不代表排名",
+                    essential = true,
+                )
+            }
+
+            item {
+                SettingsCard {
+                    supporters.forEachIndexed { index, supporter ->
+                        SupporterRow(supporter = supporter)
+                        if (index != supporters.lastIndex) {
+                            CardDivider()
+                        }
+                    }
+                }
+            }
+        }
+
+        /*
+         * ============================================================
          * 开发者
          * ============================================================
          */

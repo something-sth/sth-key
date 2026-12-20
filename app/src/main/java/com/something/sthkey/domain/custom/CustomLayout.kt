@@ -509,7 +509,7 @@ object CustomLayout {
      *
      * @param index  第几个（从 0 起，**按在文字里出现的先后**）
      * @param start  在文字里的起始下标
-     * @param isMode1 是 `(cps2)`（为 0 时连同空格一起隐藏）还是 `(cps)`
+     * @param isMode1 是 `(cps2)`（不为 0 时显示「空格 + 数值」；为 0 时不显示任何字符）还是 `(cps)`
      */
     data class CpsPlaceholder(
         val index: Int,
